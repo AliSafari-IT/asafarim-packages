@@ -323,6 +323,24 @@ export function postgresStores(pool: Pool): { activation: ActivationStore; quota
   return { activation: postgresActivation(pool), quota: postgresQuota(pool) };
 }
 
+/**
+ * Counts work that was finished before, for an app that starts to use quotas while it already holds data. Goes over a
+ * limit when it has to, and skips what is already counted, so it can run again. Returns how many rows it added.
+ */
+export async function recordUsage(
+  db: Queryable,
+  rows: readonly { id: string; quota: string; subject: string; amount: number; at: Date }[],
+): Promise<number> {
+  const r = await db.query(
+    `INSERT INTO access_control_usage (id, quota, subject, amount, state, created_at)
+     SELECT r.id, r.quota, r.subject, r.amount, 'used', r.at
+       FROM jsonb_to_recordset($1::jsonb) AS r(id text, quota text, subject text, amount bigint, at timestamptz)
+     ON CONFLICT (id, quota) DO NOTHING`,
+    [JSON.stringify(rows)],
+  );
+  return r.rowCount ?? 0;
+}
+
 /** Everything these tables hold about one person, for a data request. */
 export async function exportPerson(db: Queryable, userId: string): Promise<Record<string, unknown[]>> {
   const rows = async (sql: string, key: string) => (await db.query(sql, [key])).rows;

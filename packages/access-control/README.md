@@ -126,6 +126,11 @@ import { AccessProvider, ManageAccess, ProtectedAction } from "@asafarim/access-
 administrators. All texts can be replaced with `labels`. **These components only decide what a page shows. The server has
 to check every action with the guard.**
 
+## An app that already has people and data
+
+- Approve the people who used the app before with `stores.activation.change({ userId, to: "approved", expected: "none", … })`.
+- Count what they already store with `recordUsage(pool, rows)`. Both can run again without harm.
+
 ## The first administrator
 
 Roles come from your app (`rolesOf`), so give the first person the admin role there, for example with a command on the

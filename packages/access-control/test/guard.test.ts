@@ -3,7 +3,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import { createAccessAdmin } from "../src/admin.ts";
 import { type DenialReason, definePolicy } from "../src/index.ts";
-import { type Pool, erasePerson, exportPerson, migrate, postgresStores, purgeUsage } from "../src/postgres.ts";
+import {
+  type Pool,
+  erasePerson,
+  exportPerson,
+  migrate,
+  postgresStores,
+  purgeUsage,
+  recordUsage,
+} from "../src/postgres.ts";
 import {
   AccessDeniedError,
   type DecisionEvent,
@@ -285,6 +293,14 @@ describe.skipIf(!ADMIN_URL)("access control on PostgreSQL", () => {
       expect((await more()).allowed).toBe(false);
       expect(await guard.refund("file-1")).toBe(true);
       expect((await more()).allowed).toBe(true);
+    });
+
+    it("counts what an app already held, once and also over the limit", async () => {
+      const row = (id: string, amount: number) => ({ id, quota: "bytes", subject: "user:ann", amount, at: now });
+      expect(await recordUsage(pool, [row("old-1", 90), row("old-2", 90)])).toBe(2);
+      expect(await recordUsage(pool, [row("old-1", 5), row("old-3", 1)])).toBe(1);
+      expect(await recordUsage(pool, [])).toBe(0);
+      expect(await guard.check(as("ann"), "file.store")).toMatchObject({ quota: { used: 181, limit: 100 } });
     });
 
     it("limits guests together, without telling them how much the app uses", async () => {
