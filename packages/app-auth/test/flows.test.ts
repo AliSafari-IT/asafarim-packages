@@ -11,7 +11,7 @@ import { createAdmin } from "../src/admin.ts";
 import type { MailMessage, Queryable, SecurityEvent } from "../src/config.ts";
 import { createGrants } from "../src/grants.ts";
 import { migrate } from "../src/migrations.ts";
-import { type AppAuth, createAppAuth } from "../src/server.ts";
+import { type AppAuth, SessionUnavailableError, createAppAuth } from "../src/server.ts";
 import { type SoftPasskey, softPasskey } from "./authenticator.ts";
 
 const ADMIN = process.env.TEST_DATABASE_URL;
@@ -260,7 +260,51 @@ describe.skipIf(!ADMIN)("app-auth flows (PostgreSQL)", () => {
     now += 10 * 60_000;
     expect((await b.get("/session")).body.user).not.toBeNull();
     now += 6 * 60_000;
-    expect((await b.get("/session")).body.user).toBeNull();
+    // It can't be checked any more. That is not the same as signed out, and nobody is told so.
+    for (const answer of [
+      await b.get("/session"),
+      await b.get("/passkeys"),
+      await b.post("/logout"),
+      await b.post("/passkeys/rename", { id: "x", name: "x" }),
+    ]) {
+      expect(answer).toMatchObject({ status: 503, body: { error: "unavailable" } });
+      expect(answer.res.headers.getSetCookie()).toEqual([]);
+    }
+    failing = false;
+    // The session was open all the time.
+    expect((await b.get("/session")).body.user).toMatchObject({ email: "new@example.com" });
+  });
+
+  it("lets the app tell an outage from signed out", async () => {
+    const auth = make();
+    const { b } = await registerAndSignIn(auth);
+    const token = b.jar.get(auth.cookieNames.session)!;
+    const request = new Request(ORIGIN, { headers: { cookie: `${auth.cookieNames.session}=${token}` } });
+    const strict = { whenUnavailable: "throw" } as const;
+    now += 16 * 60_000;
+    failing = true;
+    expect(await auth.userFromRequest(request)).toBeNull(); // the default did not change
+    expect(await auth.userFromToken(token)).toBeNull();
+    await expect(auth.userFromRequest(request, strict)).rejects.toBeInstanceOf(SessionUnavailableError);
+    await expect(auth.userFromToken(token, strict)).rejects.toBeInstanceOf(SessionUnavailableError);
+    await expect(auth.enrolmentFromRequest(request, strict)).rejects.toBeInstanceOf(SessionUnavailableError);
+    await expect(auth.enrolmentFromToken(token, strict)).rejects.toBeInstanceOf(SessionUnavailableError);
+    // Nobody signed in: nothing to look up, so nothing to fail.
+    expect(await auth.userFromToken(undefined, strict)).toBeNull();
+    failing = false;
+    expect(await auth.userFromToken(token, strict)).toMatchObject({ email: "new@example.com" });
+    await auth.revokeUser((await auth.userFromToken(token))!.id);
+    expect(await auth.userFromToken(token, strict)).toBeNull();
+  });
+
+  it("does not call a passkey unknown when renaming it failed", async () => {
+    const auth = make();
+    const { b } = await registerAndSignIn(auth);
+    const rename = (id: string) => b.post("/passkeys/rename", { id, name: "Laptop" });
+    expect((await rename("nope")).status).toBe(404);
+    expect((await rename("00000000-0000-0000-0000-000000000000")).status).toBe(404);
+    failing = true; // the session was checked just now, so it still counts
+    expect((await rename("00000000-0000-0000-0000-000000000000")).status).toBe(503);
     failing = false;
   });
 

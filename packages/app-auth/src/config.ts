@@ -105,7 +105,7 @@ export interface AppAuthConfig {
      * this recent).
      */
     freshMinutes?: number;
-    /** Default 15: while the database is unreachable, a session checked within this window stays valid; then it ends. */
+    /** Default 15: while the database is unreachable, a session checked within this window is trusted. */
     storeOutageGraceMinutes?: number;
   };
   /** Cookie name prefix. Default `app-auth`. */

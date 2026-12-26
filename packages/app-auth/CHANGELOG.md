@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0
+
+A database that can't be reached no longer looks like a session that ended.
+
+- The routes answer 503 `unavailable` instead of 401 `signed_out` when the session could not be checked. `GET /session`
+  does too; it answered 200 with `user: null`. Clients that read `/session` have to allow for a 503.
+- New lookup option `whenUnavailable: "throw"`: `userFromRequest`, `userFromToken`, `currentUser` and the enrolment
+  lookups throw `SessionUnavailableError` instead of returning null. The default is unchanged.
+- `POST /passkeys/rename` answers 503, not 404, when the database fails.
+- `<SignOut />` says so when signing out failed. It used to go on as if the person were signed out.
+- No change to the database tables.
+
 ## 0.6.0
 
 First version in the `asafarim-packages` repository, under the Apache License 2.0. Up to 0.5.1 the package lived

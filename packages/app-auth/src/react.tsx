@@ -39,6 +39,7 @@ const T = {
     cancel: "Cancel",
     signOut: "Sign out",
     signOutEverywhere: "Sign out everywhere",
+    signOutFailed: "Signing out didn't work, so you're still signed in. Try again.",
     addPasskeyNow: "Add a passkey now, so next time you can sign in without a code.",
     later: "Later",
     setUpPasskey: "No passkey on this device yet? Set one up with an e-mail code.",
@@ -90,6 +91,7 @@ const T = {
     cancel: "Annuleren",
     signOut: "Afmelden",
     signOutEverywhere: "Overal afmelden",
+    signOutFailed: "Afmelden is niet gelukt: je bent nog aangemeld. Probeer opnieuw.",
     addPasskeyNow: "Voeg nu een passkey toe, dan meld je je volgende keer aan zonder code.",
     later: "Later",
     setUpPasskey: "Nog geen passkey op dit toestel? Stel er een in met een code per e-mail.",
@@ -141,6 +143,7 @@ const T = {
     cancel: "Annuler",
     signOut: "Se déconnecter",
     signOutEverywhere: "Se déconnecter partout",
+    signOutFailed: "La déconnexion a échoué : vous êtes toujours connecté. Réessayez.",
     addPasskeyNow: "Ajoutez une clé d'accès maintenant : la prochaine fois, plus besoin de code.",
     later: "Plus tard",
     setUpPasskey: "Pas encore de clé d'accès sur cet appareil ? Créez-en une avec un code par e-mail.",
@@ -192,6 +195,7 @@ const T = {
     cancel: "Abbrechen",
     signOut: "Abmelden",
     signOutEverywhere: "Überall abmelden",
+    signOutFailed: "Das Abmelden hat nicht geklappt: Sie sind noch angemeldet. Versuchen Sie es erneut.",
     addPasskeyNow: "Fügen Sie jetzt einen Passkey hinzu, dann melden Sie sich nächstes Mal ohne Code an.",
     later: "Später",
     setUpPasskey: "Noch kein Passkey auf diesem Gerät? Richten Sie einen mit einem Code per E-Mail ein.",
@@ -691,18 +695,32 @@ export function Passkeys(props: { basePath?: string; locale?: UiLocale }) {
 export function SignOut(props: { basePath?: string; locale?: UiLocale; everywhere?: boolean; afterSignOut?: string }) {
   const t: Strings = T[props.locale ?? "en"];
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const signOut = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await post(props.basePath ?? "/api/auth", "/logout", { everywhere: props.everywhere === true });
+    } catch (err) {
+      // 401: the session had ended already. Anything else: it may still be open, and the person has to know.
+      if (!(err instanceof ApiError && err.status === 401)) {
+        setFailed(true);
+        setBusy(false);
+        return;
+      }
+    }
+    window.location.assign(props.afterSignOut ?? "/");
+  };
   return (
-    <button
-      className="app-auth-button app-auth-signout"
-      type="button"
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        await post(props.basePath ?? "/api/auth", "/logout", { everywhere: props.everywhere === true }).catch(() => {});
-        window.location.assign(props.afterSignOut ?? "/");
-      }}
-    >
-      {props.everywhere ? t.signOutEverywhere : t.signOut}
-    </button>
+    <>
+      <button className="app-auth-button app-auth-signout" type="button" disabled={busy} onClick={() => void signOut()}>
+        {props.everywhere ? t.signOutEverywhere : t.signOut}
+      </button>
+      {failed && (
+        <p className="app-auth-error" role="alert">
+          {t.signOutFailed}
+        </p>
+      )}
+    </>
   );
 }

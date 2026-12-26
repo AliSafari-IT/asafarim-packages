@@ -62,6 +62,11 @@ A lookup counts as activity by default: it restarts the session's idle clock (at
 `enrolmentFromToken`) the session is still checked, idle limit included, but that lookup never keeps it alive. The
 package's own routes always count as activity.
 
+When the database can't be reached for longer than the outage window (see Security), these lookups answer `null`, as if
+nobody were signed in. To answer "try again later" instead, pass `{ whenUnavailable: "throw" }` and turn
+`SessionUnavailableError` (from `./server`) into a 503. Use it wherever `null` ends in "your session has ended". The
+package's own routes always answer 503 `unavailable` then, never 401.
+
 ```tsx
 // app/login/page.tsx, app/register/page.tsx, app/account/security/page.tsx (client components)
 import { SignIn, Register, Passkeys, SignOut } from "@asafarim/app-auth/react";
@@ -160,7 +165,8 @@ Every POST must be same-origin (`Origin` equal to `origin`, or `Sec-Fetch-Site: 
 - Cookies: `__Host-` names, `HttpOnly`, `Secure`, `SameSite=Lax`, no `Domain`. Database rows hold only token hashes.
 - Sessions: 30-day absolute and 7-day idle bounds by default (`session.*Days` or `session.*Minutes`), rotated at
   sign-in, revocable (here or everywhere). While the
-  database is unreachable a session checked in the last 15 minutes stays valid; then it ends.
+  database is unreachable a session checked in the last 15 minutes stays valid; after that
+  nobody gets in until the database is back, but the session itself is not ended.
 - No passwords, no external providers, no custom cryptography.
 
 ## Tables

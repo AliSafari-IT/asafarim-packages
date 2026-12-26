@@ -54,6 +54,20 @@ export interface LookupOptions {
    * for requests the person did not make themselves (prefetches, polling, a layout's own check).
    */
   touch?: boolean;
+  /**
+   * What to do when the database can't be reached and the session was not checked recently enough to trust. Default
+   * `"signed-out"`: the lookup answers null, as if nobody were signed in. `"throw"`: it throws
+   * `SessionUnavailableError`, so the app can answer 503 instead of telling somebody that their session ended.
+   */
+  whenUnavailable?: "signed-out" | "throw";
+}
+
+/** The session could not be checked: it may still be open. See `LookupOptions.whenUnavailable`. */
+export class SessionUnavailableError extends Error {
+  constructor(options?: ErrorOptions) {
+    super("the session could not be checked", options);
+    this.name = "SessionUnavailableError";
+  }
 }
 
 export interface AppAuth {
@@ -108,6 +122,7 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
     return sessionCookie(token, expiresAt);
   }
 
+  /** Throws `SessionUnavailableError` when it can't tell; null means that there really is no open session. */
   async function check(token: string | undefined, touch = true): Promise<(SessionRow & { id: string }) | null> {
     if (!token || !TOKEN.test(token)) return null;
     const id = tokenId(token);
@@ -123,7 +138,7 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
       }
       lastGood.delete(id);
       c.log.error("app_auth.store_unavailable", { error: (err as Error).name });
-      return null;
+      throw new SessionUnavailableError({ cause: err });
     }
     const valid = row && !row.revoked && !row.disabled && now < row.expiresAt && now - row.lastSeenAt <= c.idleMs;
     if (!row || !valid) {
@@ -134,6 +149,16 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
     lastGood.set(id, { row, checkedAt: now });
     if (touch && now - row.lastSeenAt > 5 * 60_000) void store.touchSession(id).catch(() => {});
     return { ...row, id };
+  }
+
+  /** `check` for the app's own lookups, which choose what an outage means. */
+  async function lookup(token: string | undefined, options: LookupOptions = {}) {
+    try {
+      return await check(token, options.touch);
+    } catch (err) {
+      if (err instanceof SessionUnavailableError && options.whenUnavailable !== "throw") return null;
+      throw err;
+    }
   }
 
   /** Recent enough for sensitive changes: a sign-in, or in passkey-only mode a passkey check, within `freshMinutes`. */
@@ -589,7 +614,7 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
         case "/passkeys/rename": {
           const name = typeof body.name === "string" ? body.name.trim().slice(0, 60) : "";
           if (!name || typeof body.id !== "string") return json(400, { error: "invalid_request" });
-          const ok = await store.renamePasskey(s.userId, body.id, name).catch(() => false);
+          const ok = UUID.test(body.id) && (await store.renamePasskey(s.userId, body.id, name));
           return ok ? json(200, { ok: true }) : json(404, { error: "not_found" });
         }
         case "/passkeys/delete": {
@@ -608,6 +633,8 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
       }
       return json(404, { error: "not_found" });
     } catch (err) {
+      // Already logged. Not 401: the session may still be open.
+      if (err instanceof SessionUnavailableError) return json(503, { error: "unavailable" });
       if (route === "/passkeys/delete") {
         c.log.error("app_auth.security_event_failed", { event: "passkey.removed", error: (err as Error).name });
       }
@@ -619,19 +646,19 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
   return {
     handle,
     async userFromRequest(request, options) {
-      const s = await check(readCookie(request.headers.get("cookie"), c.cookies.session), options?.touch);
+      const s = await lookup(readCookie(request.headers.get("cookie"), c.cookies.session), options);
       return s ? asUser(s) : null;
     },
     async userFromToken(token, options) {
-      const s = await check(token, options?.touch);
+      const s = await lookup(token, options);
       return s ? asUser(s) : null;
     },
     async enrolmentFromRequest(request, options) {
-      const s = await check(readCookie(request.headers.get("cookie"), c.cookies.session), options?.touch);
+      const s = await lookup(readCookie(request.headers.get("cookie"), c.cookies.session), options);
       return s ? asEnrolment(s) : null;
     },
     async enrolmentFromToken(token, options) {
-      const s = await check(token, options?.touch);
+      const s = await lookup(token, options);
       return s ? asEnrolment(s) : null;
     },
     revokeUser: (userId) => store.revokeUserSessions(userId),
