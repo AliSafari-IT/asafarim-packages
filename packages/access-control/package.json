@@ -1,0 +1,58 @@
+{
+  "name": "@asafarim/access-control",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Decide on the server who may do what in one app: approval by an administrator, permissions and quotas, in the app's own database.",
+  "license": "Apache-2.0",
+  "author": "Ali Safari",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AliSafari-IT/asafarim-packages.git",
+    "directory": "packages/access-control"
+  },
+  "homepage": "https://github.com/AliSafari-IT/asafarim-packages/tree/main/packages/access-control#readme",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
+    "./postgres": {
+      "types": "./dist/postgres.d.ts",
+      "default": "./dist/postgres.js"
+    },
+    "./admin": {
+      "types": "./dist/admin.d.ts",
+      "default": "./dist/admin.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "default": "./dist/react.js"
+    }
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "react": ">=19"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  }
+}
