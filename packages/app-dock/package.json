@@ -1,6 +1,6 @@
 {
   "name": "@asafarim/app-dock",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "A floating, categorized dock of app logos for React: tooltips, independent scrolling with chevrons, keyboard access, themed with CSS variables.",
   "license": "Apache-2.0",

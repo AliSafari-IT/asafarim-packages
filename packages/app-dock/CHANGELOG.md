@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+Not published yet.
+
+- A category shows an icon instead of its name. The name is in a tooltip, on hover, keyboard focus and tap.
+- **Breaking:** every group needs an `icon`. `NetworkIcon`, `GlobeIcon` and `AndroidIcon` come with the package.
+- Each category and its apps sit in a rounded panel, with a thin line under the icon. `--app-dock-group-bg` sets its
+  background.
+- The arrow keys, Home and End also stop at the category icons.
+
 ## 0.1.0
 
 First version, not published yet.

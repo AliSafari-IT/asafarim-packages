@@ -4,7 +4,7 @@ import { type Root, createRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AppDock, type DockGroup } from "../src/index.tsx";
+import { AndroidIcon, AppDock, type DockGroup, GlobeIcon, NetworkIcon } from "../src/index.tsx";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -12,19 +12,26 @@ const groups: DockGroup[] = [
   {
     id: "one",
     label: "First",
+    icon: <NetworkIcon />,
     apps: [
       { id: "a", name: "Alpha", href: "https://a.example", icon: "/a.svg" },
       { id: "b", name: "Beta", href: "https://b.example", icon: <svg data-own="yes" /> },
     ],
   },
-  { id: "none", label: "Nothing here", apps: [] },
-  { id: "two", label: "Second", apps: [{ id: "c", name: "Gamma", href: "https://c.example", icon: "/c.svg" }] },
+  { id: "none", label: "Nothing here", icon: <AndroidIcon />, apps: [] },
+  {
+    id: "two",
+    label: "Second",
+    icon: <GlobeIcon />,
+    apps: [{ id: "c", name: "Gamma", href: "https://c.example", icon: "/c.svg" }],
+  },
 ];
 
 let host: HTMLElement;
 let root: Root;
 const render = (ui: React.ReactNode) => act(async () => root.render(ui));
 const link = (name: string) => host.querySelector<HTMLElement>(`a[aria-label="${name}"]`)!;
+const category = (name: string) => host.querySelector<HTMLElement>(`button[aria-label="${name}"]`)!;
 const scroller = () => host.querySelector<HTMLElement>(".app-dock__scroller")!;
 const tip = () => host.querySelector(".app-dock__tip")?.textContent;
 const chevrons = () => [...host.querySelectorAll(".app-dock__chevron")].map((b) => b.className.split("--")[1]);
@@ -62,7 +69,11 @@ afterEach(async () => {
 
 describe("AppDock", () => {
   it("lists the apps by category as named links, and leaves out an empty category", () => {
-    expect([...host.querySelectorAll(".app-dock__heading")].map((h) => h.textContent)).toEqual(["First", "Second"]);
+    const lists = [...host.querySelectorAll("ul")];
+    const names = lists.map((l) =>
+      document.getElementById(l.getAttribute("aria-labelledby")!)!.getAttribute("aria-label"),
+    );
+    expect(names).toEqual(["First", "Second"]);
     expect(link("Alpha").getAttribute("href")).toBe("https://a.example");
     expect(link("Alpha").textContent).toBe("");
     expect(link("Alpha").querySelector("img")!.getAttribute("src")).toBe("/a.svg");
@@ -83,6 +94,19 @@ describe("AppDock", () => {
     await pointer(host.querySelector(".app-dock__tip span")!, "pointerover");
     expect(tip()).toBe("Alpha");
     await pointer(scroller(), "pointerover");
+    expect(tip()).toBeUndefined();
+  });
+
+  it("shows a category as an icon, with its name on hover and on a tap", async () => {
+    expect(category("First").textContent).toBe("");
+    expect(category("First").querySelector("svg")).not.toBeNull();
+    await pointer(category("First"), "pointerover");
+    expect(tip()).toBe("First");
+    await pointer(category("Second"), "pointerover", "touch");
+    expect(tip()).toBe("First");
+    await act(async () => category("Second").click());
+    expect(tip()).toBe("Second");
+    await pointer(document.body, "pointerdown", "touch");
     expect(tip()).toBeUndefined();
   });
 
@@ -116,17 +140,19 @@ describe("AppDock", () => {
     expect(scrollBy.mock.calls).toEqual([[{ top: -60, behavior: "smooth" }], [{ top: -60, behavior: "auto" }]]);
   });
 
-  it("moves between the links with the arrow keys, Home and End", async () => {
+  it("moves between the categories and links with the arrow keys, Home and End", async () => {
+    const item = (name: string) => link(name) ?? category(name);
     await act(async () => link("Alpha").focus());
     for (const [name, to] of [
       ["ArrowDown", "Beta"],
       ["End", "Gamma"],
       ["ArrowDown", "Gamma"],
+      ["ArrowUp", "Second"],
       ["ArrowUp", "Beta"],
-      ["Home", "Alpha"],
+      ["Home", "First"],
     ] as const) {
       await key(name);
-      expect(document.activeElement).toBe(link(to));
+      expect(document.activeElement).toBe(item(to));
     }
   });
 
