@@ -7,6 +7,7 @@ rules. Nothing calls a central service.
 | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
 | [`@asafarim/access-control`](packages/access-control) | Who may do what in one app: approval by an administrator, permissions, quotas |
 | [`@asafarim/app-auth`](packages/app-auth)             | Sign-in for one app: e-mail codes, passkeys, sessions                         |
+| [`@asafarim/app-dock`](packages/app-dock)             | A floating dock of app logos in categories, for the side of a page            |
 
 They work together or apart. **Status: not published to npm yet.** Every package has `"private": true` until its first
 release, so it cannot be published by accident.
