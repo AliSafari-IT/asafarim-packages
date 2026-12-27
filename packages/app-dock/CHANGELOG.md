@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- A new README with animated illustrations, and keywords for the search on npm. The code is the same as in 0.2.0.
+
 ## 0.2.0
 
 The first version on npm.

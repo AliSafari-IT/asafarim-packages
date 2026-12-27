@@ -9,6 +9,8 @@ rules. Nothing calls a central service.
 | [`@asafarim/app-auth`](packages/app-auth)             | Sign-in for one app: e-mail codes, passkeys, sessions                         |
 | [`@asafarim/app-dock`](packages/app-dock)             | A floating dock of app logos in categories, for the side of a page            |
 
+[![A dock of app logos at the left of a web page, with the name of each logo in a tooltip](packages/app-dock/docs/dock.svg)](packages/app-dock)
+
 They work together or apart. `@asafarim/app-dock` is on npm, with a
 [demo](https://alisafari-it.github.io/asafarim-packages/app-dock/). The other two are not published yet: a package has
 `"private": true` until its first release, so it cannot be published by accident.
