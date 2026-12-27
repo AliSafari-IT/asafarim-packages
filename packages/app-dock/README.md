@@ -1,5 +1,7 @@
 # @asafarim/app-dock
 
+**[Demo and playground](https://alisafari-it.github.io/asafarim-packages/app-dock/)**
+
 A floating column of app logos for React, in categories, for the side of a page. Each category is a small
 panel with an icon on top. Each logo is a link. The names of the apps and the categories show in a tooltip beside them.
 

@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node", "vite/client"],
+    "paths": { "@asafarim/app-dock": ["../../packages/app-dock/src/index.tsx"] }
+  },
+  "include": ["src", "vite.config.ts"]
+}

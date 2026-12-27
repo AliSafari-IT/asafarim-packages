@@ -2,7 +2,7 @@
 
 ## 0.2.0
 
-Not published yet.
+The first version on npm.
 
 - A category shows an icon instead of its name. The name is in a tooltip, on hover, keyboard focus and tap.
 - **Breaking:** every group needs an `icon`. `NetworkIcon`, `GlobeIcon` and `AndroidIcon` come with the package.
@@ -12,7 +12,7 @@ Not published yet.
 
 ## 0.1.0
 
-First version, not published yet.
+First version, never on npm.
 
 - `AppDock`: a column of app logos in categories, with a tooltip beside the logo, its own scrolling with chevrons and
   edge fades, arrow keys and a skip link.

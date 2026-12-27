@@ -1,0 +1,22 @@
+{
+  "name": "app-dock-demo",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Demo page of @asafarim/app-dock, on GitHub Pages",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@asafarim/app-dock": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.4.0",
+    "vite": "^8.4.6"
+  }
+}

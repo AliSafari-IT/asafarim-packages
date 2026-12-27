@@ -1,7 +1,6 @@
 {
   "name": "@asafarim/app-dock",
   "version": "0.2.0",
-  "private": true,
   "description": "A floating, categorized dock of app logos for React: tooltips, independent scrolling with chevrons, keyboard access, themed with CSS variables.",
   "license": "Apache-2.0",
   "author": "Ali Safari",
@@ -10,7 +9,10 @@
     "url": "git+https://github.com/AliSafari-IT/asafarim-packages.git",
     "directory": "packages/app-dock"
   },
-  "homepage": "https://github.com/AliSafari-IT/asafarim-packages/tree/main/packages/app-dock#readme",
+  "homepage": "https://alisafari-it.github.io/asafarim-packages/app-dock/",
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "sideEffects": [
     "**/*.css"

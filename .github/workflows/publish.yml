@@ -1,0 +1,199 @@
+name: Publish packages to npm
+
+# Publishes each package whose version on main is not on npm yet. A package with "private": true is left alone.
+# Bump "version" in the package, add it to its CHANGELOG.md, merge to main, done.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      packages: ${{ steps.find.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find the packages that may be published
+        id: find
+        run: |
+          PACKAGES=$(for f in packages/*/package.json; do
+            jq -c --arg dir "$(basename "$(dirname "$f")")" 'select(.private != true) | {dir: $dir, package: .name}' "$f"
+          done | jq -sc .)
+          echo "$PACKAGES"
+          echo "packages=$PACKAGES" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: find
+    if: needs.find.outputs.packages != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # create the tag and the GitHub release
+      id-token: write # npm provenance
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.find.outputs.packages) }}
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+      # Read by the Notify Discord step; it warns and skips when the secret is not set.
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history to find the commit that set the version
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Install dependencies
+        id: install
+        run: pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/install.log"
+        shell: bash -o pipefail {0}
+
+      - name: Check if version changed
+        id: version-check
+        working-directory: packages/${{ matrix.dir }}
+        run: |
+          VERSION=$(jq -r .version package.json)
+          echo "package_version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "$(npm view "${{ matrix.package }}@$VERSION" version 2>/dev/null || true)" = "$VERSION" ]; then
+            echo "${{ matrix.package }}@$VERSION is already on npm, skipping publish"
+            echo "should_publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "${{ matrix.package }}@$VERSION is new, will publish"
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Test
+        id: test
+        run: pnpm test 2>&1 | tee "$RUNNER_TEMP/test.log"
+        shell: bash -o pipefail {0}
+
+      - name: Build package
+        id: build
+        run: (pnpm build && pnpm check:pack) 2>&1 | tee "$RUNNER_TEMP/build.log"
+        shell: bash -o pipefail {0}
+
+      - name: Publish to npm
+        id: publish
+        if: steps.version-check.outputs.should_publish == 'true'
+        working-directory: packages/${{ matrix.dir }}
+        run: npm publish --access public --provenance 2>&1 | tee "$RUNNER_TEMP/publish.log"
+        shell: bash -o pipefail {0}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      # Runs on every push to main and on manual runs, so a missing release
+      # is backfilled once the version is on npm.
+      - name: Create GitHub release
+        id: release
+        if: steps.publish.outcome == 'success' || steps.version-check.outputs.should_publish == 'false'
+        working-directory: packages/${{ matrix.dir }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version-check.outputs.package_version }}
+          PUBLISHED: ${{ steps.publish.outcome }}
+        run: |
+          TAG="${{ matrix.dir }}-v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists"
+            exit 0
+          fi
+          # The part of the changelog about this version.
+          awk -v heading="## $VERSION" '/^## /{on = ($0 == heading); next} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          # Tag what was just published. For a backfill, tag the commit that last changed package.json.
+          TARGET="$GITHUB_SHA"
+          [ "$PUBLISHED" = "success" ] || TARGET=$(git log -1 --format=%H -- package.json)
+          gh release create "$TAG" --target "$TARGET" --title "${{ matrix.package }} $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+
+      # One notification for every outcome: published, skipped (with the reason) or failed
+      # (with the failing step and the last lines of its output). Always runs.
+      - name: Notify Discord
+        if: always()
+        shell: bash
+        env:
+          PACKAGE: ${{ matrix.package }}
+          VERSION: ${{ steps.version-check.outputs.package_version }}
+          SHOULD_PUBLISH: ${{ steps.version-check.outputs.should_publish }}
+          JOB_STATUS: ${{ job.status }}
+          OUTCOMES: >-
+            Install dependencies=${{ steps.install.outcome }};
+            Test=${{ steps.test.outcome }};
+            Build package=${{ steps.build.outcome }};
+            Check if version changed=${{ steps.version-check.outcome }};
+            Publish to npm=${{ steps.publish.outcome }};
+            Create GitHub release=${{ steps.release.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+            echo "::warning::DISCORD_WEBHOOK_URL secret is not set, no Discord notification sent."
+            exit 0
+          fi
+
+          FAILED_STEP=""
+          IFS=';' read -ra PAIRS <<< "$OUTCOMES"
+          for pair in "${PAIRS[@]}"; do
+            pair="$(echo "$pair" | xargs)"
+            if [ "${pair#*=}" = "failure" ]; then FAILED_STEP="${pair%%=*}"; break; fi
+          done
+
+          LOG=""
+          case "$FAILED_STEP" in
+            "Install dependencies") LOG="$RUNNER_TEMP/install.log" ;;
+            "Test") LOG="$RUNNER_TEMP/test.log" ;;
+            "Build package") LOG="$RUNNER_TEMP/build.log" ;;
+            "Publish to npm") LOG="$RUNNER_TEMP/publish.log" ;;
+          esac
+
+          if [ "$JOB_STATUS" != "success" ] || [ -n "$FAILED_STEP" ]; then
+            TITLE="❌ Publish failed — $PACKAGE${VERSION:+@$VERSION}"
+            COLOR=15158332
+            REASON="Failed at step: **${FAILED_STEP:-unknown (job was $JOB_STATUS)}**"
+            if [ -n "$LOG" ] && [ -s "$LOG" ]; then
+              # Prefer npm/pnpm error lines; fall back to the last lines of output.
+              DETAILS=$( (grep -E "ERR!|ERR_|error|Error|FAIL|✗|×" "$LOG" || tail -n 15 "$LOG") | sed 's/\x1b\[[0-9;]*m//g' | tail -n 15 | cut -c1-180)
+              REASON="$REASON"$'\n```\n'"${DETAILS:0:900}"$'\n```'
+            fi
+          elif [ "$SHOULD_PUBLISH" = "true" ]; then
+            TITLE="✅ Published $PACKAGE@$VERSION"
+            COLOR=3066993
+            REASON="Published to npm: https://www.npmjs.com/package/$PACKAGE/v/$VERSION"
+          else
+            TITLE="⏭️ Publish skipped — $PACKAGE@$VERSION"
+            COLOR=10181046
+            REASON="Nothing was published because version **$VERSION is already on npm**. Bump \`version\` in packages/${{ matrix.dir }}/package.json to release."
+          fi
+
+          jq -n --arg title "$TITLE" --arg desc "$REASON" --argjson color "$COLOR" \
+            --arg run "$RUN_URL" --arg commit "$COMMIT_URL" --arg sha "${GITHUB_SHA:0:7}" --arg actor "$GITHUB_ACTOR" \
+            '{embeds: [{title: $title, description: $desc, color: $color, url: $run,
+              fields: [
+                {name: "Run", value: "[logs](\($run))", inline: true},
+                {name: "Commit", value: "[\($sha)](\($commit))", inline: true},
+                {name: "Actor", value: $actor, inline: true}
+              ]}]}' > "$RUNNER_TEMP/discord.json"
+
+          curl -sS --fail-with-body -X POST "$DISCORD_WEBHOOK_URL" \
+            -H "Content-Type: application/json" --data @"$RUNNER_TEMP/discord.json" \
+            || echo "::warning::Discord notification could not be sent."
