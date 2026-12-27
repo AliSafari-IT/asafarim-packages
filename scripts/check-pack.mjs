@@ -17,13 +17,13 @@ const FORBIDDEN = [
   /asafarim\.(com|be|site|cloud|test)\b/i,
   /\b(testora|vionto|resumatch|edumatch|timelineai|tasksai|appbuilder|rffm|igs-pharma)\b/i,
   /asafarim-(docs|os|platform)\b/i,
-  /@asafarim\/(?!access-control|app-auth)/,
+  /@asafarim\/(?!access-control|app-auth|app-dock)/,
   /\b\d{1,3}(\.\d{1,3}){3}\b(?<!127\.0\.0\.1)(?<!0\.0\.0\.0)/,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /\b(sk|pk|ghp|npm)_[A-Za-z0-9]{16,}/,
 ];
 /** Entry points that run in a browser may not reach server code. */
-const BROWSER = { "access-control": ["index", "react"], "app-auth": ["react"] };
+const BROWSER = { "access-control": ["index", "react"], "app-auth": ["react"], "app-dock": ["index"] };
 
 const work = mkdtempSync(join(tmpdir(), "check-pack-"));
 try {
@@ -50,7 +50,7 @@ try {
     for (const name of ["LICENSE", "NOTICE", "README.md", "CHANGELOG.md", "package.json"])
       if (!files.includes(name)) problems.push(`${dir}: ${name} is missing`);
     for (const file of files) {
-      if (!/^(dist\/.*\.(js|d\.ts)|LICENSE|NOTICE|README\.md|CHANGELOG\.md|package\.json)$/.test(file))
+      if (!/^(dist\/.*\.(js|d\.ts|css)|LICENSE|NOTICE|README\.md|CHANGELOG\.md|package\.json)$/.test(file))
         problems.push(`${dir}: unexpected file ${file}`);
       const text = readFileSync(join(packed, file), "utf8");
       for (const pattern of FORBIDDEN) {
@@ -88,8 +88,8 @@ try {
     JSON.stringify({ name: "app", private: true, type: "module", dependencies }),
   );
   run("npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts", "--loglevel=error"], app);
-  // `next/headers` only resolves inside a Next.js build.
-  const importable = entries.filter((e) => e !== "@asafarim/app-auth/next");
+  // `next/headers` only resolves inside a Next.js build, and a style sheet only in a bundler.
+  const importable = entries.filter((e) => e !== "@asafarim/app-auth/next" && !e.endsWith(".css"));
   writeFileSync(
     join(app, "index.mjs"),
     importable
