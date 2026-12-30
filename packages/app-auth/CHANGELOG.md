@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0
+
+Ready-made pages. Everything is opt-in; the unstyled components in `./react` work as before. No change to the database
+tables.
+
+- New `./pages`: `SignInPage`, `RegisterPage`, `SignInHelpPage`, `AccountPage`, `SecurityPage` and `AuthLayout`, with
+  room for a logo, legal links and a footer, in English, Dutch, French and German.
+- New `./styles.css`: an optional look for the pages and the components, light and dark, set with `--app-auth-…`
+  variables.
+- The help page explains what to do when a code doesn't come, a passkey doesn't work, or its device is lost. In
+  passkey-only mode it sends people to an administrator, with contact details from the app.
+- `GET /account`: address, creation date, number of passkeys and the current session. Not for enrolment sessions.
+- `<Register offerPasskey />` offers a passkey after registration. `registerHref={null}` leaves the link to registration
+  out. `<Passkeys passkeyOnly />` asks for a passkey check in place when a change needs one; `onChange` reports changes.
+- A working [Next.js example](https://github.com/AliSafari-IT/asafarim-packages/tree/main/examples/next-account).
+
 ## 0.7.1
 
 The forms hold up when something goes wrong. Component props stay compatible; no change to the database tables.

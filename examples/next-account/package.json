@@ -1,0 +1,21 @@
+{
+  "name": "next-account-example",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Example of @asafarim/app-auth in a Next.js app: sign-in pages and an account area",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "migrate": "node scripts/migrate.mjs",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "@asafarim/app-auth": "workspace:*",
+    "next": "16.4.6",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

@@ -5,17 +5,18 @@
  *
  *   <SignIn />                    e-mail code or passkey; a link to /register
  *   <SignIn passkeyOnly />        passkey; an e-mail code only to set up a first passkey (signIn "passkey" mode)
- *   <Register />                  e-mail code; then offers a passkey
+ *   <Register offerPasskey />     e-mail code; then, if asked, offers a passkey
  *   <Passkeys />                  list, add, rename, remove (on an account page)
  *   <SignOut everywhere={false} />
  *   await confirmPasskey()        step-up: re-check a passkey before a sensitive action
  */
-import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
 
-import { ApiError, addPasskey, get, passkeyCeremony, post, seconds } from "./client.ts";
+import { ApiError, addPasskey, confirmPasskey, passkeyCeremony, post, seconds } from "./client.ts";
 import { safeReturnPath } from "./paths.ts";
 import { type ErrorKey, type Strings, T, type UiLocale } from "./strings.ts";
+import { Message, asError, go, here, useResource, withReturn } from "./ui.tsx";
 
 export { confirmPasskey } from "./client.ts";
 export { safeReturnPath } from "./paths.ts";
@@ -32,26 +33,16 @@ export interface AuthUiProps {
   returnTo?: string;
   /** Called after signing in; the default navigates to `returnTo` on this same origin. */
   onSignedIn?: (user: { id: string; email: string }, returnTo: string) => void;
-  /** Where the other form lives. Defaults `/register` and `/login`. */
-  registerHref?: string;
+  /** Where the other form lives. Defaults `/register` and `/login`. `registerHref={null}`: no link to registration. */
+  registerHref?: string | null;
   signInHref?: string;
   /**
    * `signIn: "passkey"` mode on the server: the passkey is the way in, an e-mail code only sets up a first passkey (then
    * the person adds one and signs in with it). No link to registration.
    */
   passkeyOnly?: boolean;
-}
-
-const go = (_user: unknown, returnTo: string) => {
-  window.location.assign(safeReturnPath(returnTo));
-};
-
-/** The form's link, with the place to return to in its query. A link that already names one is left alone. */
-function withReturn(href: string, returnTo: string | undefined): string {
-  const to = safeReturnPath(returnTo);
-  if (to === "/" || /[?&]returnTo=/.test(href)) return href;
-  const [, path = "", hash = ""] = /^([^#]*)(#.*)?$/.exec(href) ?? [];
-  return `${path}${path.includes("?") ? "&" : "?"}returnTo=${encodeURIComponent(to)}${hash}`;
+  /** `<Register />`: offer to add a passkey once the account exists, before going on. Default false. */
+  offerPasskey?: boolean;
 }
 
 interface SignedIn {
@@ -59,8 +50,6 @@ interface SignedIn {
   returnTo: string;
   enrolment?: boolean;
 }
-
-const asError = (err: unknown) => (err instanceof ApiError ? err : new ApiError("other", 0));
 
 /** Seconds until `until` (epoch ms), counted from the clock, so a tab that slept shows the right number. */
 function useSecondsLeft(until: number | null): number {
@@ -83,14 +72,6 @@ function clock(total: number): string {
   return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
 }
 
-function Message({ kind, children }: { kind: "error" | "info"; children: ReactNode }) {
-  return (
-    <p className={`app-auth-message app-auth-${kind}`} role={kind === "error" ? "alert" : "status"}>
-      {children}
-    </p>
-  );
-}
-
 /** After these the code field is of no use: only a new code helps. */
 const NEEDS_NEW_CODE: readonly ErrorKey[] = ["expired", "used", "too_many", "no_pending_code"];
 
@@ -109,7 +90,8 @@ function EmailCodeFlow({
   const basePath = props.basePath ?? "/api/auth";
   const returnTo = props.returnTo ?? "/";
   const done = props.onSignedIn ?? go;
-  const [step, setStep] = useState<"email" | "code">("email");
+  const [step, setStep] = useState<"email" | "code" | "offer">("email");
+  const [signedIn, setSignedIn] = useState<SignedIn | null>(null);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -192,7 +174,10 @@ function EmailCodeFlow({
       async () => {
         const r = await post<Partial<SignedIn>>(basePath, "/email/verify", { code, returnTo });
         if (r.enrolment) onEnrolment?.();
-        else if (r.user) done(r.user, safeReturnPath(r.returnTo));
+        else if (r.user && props.offerPasskey && intent === "register" && browserSupportsWebAuthn()) {
+          setSignedIn({ user: r.user, returnTo: safeReturnPath(r.returnTo) });
+          setStep("offer");
+        } else if (r.user) done(r.user, safeReturnPath(r.returnTo));
         else throw new ApiError("other", 200);
       },
       (err) => {
@@ -210,6 +195,12 @@ function EmailCodeFlow({
       done(r.user, safeReturnPath(r.returnTo));
     });
 
+  const addNow = () =>
+    void run(async () => {
+      await addPasskey(basePath);
+      if (signedIn) done(signedIn.user, signedIn.returnTo);
+    });
+
   const submit = (action: () => void) => (e: FormEvent) => {
     e.preventDefault();
     action();
@@ -221,6 +212,27 @@ function EmailCodeFlow({
   const canEnterCode = sent?.address === address && !spent;
   // The number changes every second; a screen reader only hears it when the person goes to the button.
   const resendLabel = sendLeft > 0 ? `${t.resendIn} ${clock(sendLeft)}` : t.resend;
+
+  if (step === "offer" && signedIn)
+    return (
+      <div className={`app-auth app-auth-${intent}`}>
+        {error && <Message kind="error">{t.errors[error]}</Message>}
+        <div className="app-auth-form">
+          <Message kind="info">{t.addPasskeyNow}</Message>
+          <button className="app-auth-button app-auth-primary" type="button" disabled={busy} onClick={addNow}>
+            {t.addPasskey}
+          </button>
+          <button
+            className="app-auth-button app-auth-link"
+            type="button"
+            disabled={busy}
+            onClick={() => done(signedIn.user, signedIn.returnTo)}
+          >
+            {t.later}
+          </button>
+        </div>
+      </div>
+    );
 
   return (
     <div className={`app-auth app-auth-${intent}`}>
@@ -258,7 +270,7 @@ function EmailCodeFlow({
               {t.back}
             </button>
           )}
-          {!props.passkeyOnly && (
+          {!props.passkeyOnly && !(intent === "signin" && props.registerHref === null) && (
             <p className="app-auth-switch">
               {intent === "signin" ? t.noAccount : t.haveAccount}{" "}
               <a
@@ -451,9 +463,11 @@ interface PasskeyItem {
   lastUsedAt: string | null;
 }
 
-const isPasskeys = (v: unknown): v is PasskeyItem[] =>
+const parsePasskeys = ({ passkeys: v }: Record<string, unknown>): PasskeyItem[] | null =>
   Array.isArray(v) &&
-  v.every((p: Partial<PasskeyItem> | null) => typeof p?.id === "string" && typeof p.name === "string");
+  v.every((p: Partial<PasskeyItem> | null) => typeof p?.id === "string" && typeof p.name === "string")
+    ? (v as PasskeyItem[])
+    : null;
 
 /** The signed-in user's passkeys for this app: list, add, rename, remove. */
 export function Passkeys(props: {
@@ -463,39 +477,21 @@ export function Passkeys(props: {
   signInHref?: string;
   /** Where to come back to from there. Default: this page. */
   returnTo?: string;
+  /**
+   * `signIn: "passkey"` mode on the server: a change that needs a recent check asks for a passkey here, instead of
+   * sending the person to the sign-in page.
+   */
+  passkeyOnly?: boolean;
+  /** Called after a passkey was added or removed. */
+  onChange?: () => void;
 }) {
   const t: Strings = T[props.locale ?? "en"];
   const basePath = props.basePath ?? "/api/auth";
-  const [items, setItems] = useState<PasskeyItem[] | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "failed" | "signed_out">("loading");
+  const { data: items, state, load, signedOut } = useResource(basePath, "/passkeys", parsePasskeys);
   const [error, setError] = useState<ErrorKey | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
-
-  // Only the newest request may change what is shown; starting one, or leaving the page, drops the one before.
-  const current = useRef<AbortController | null>(null);
-  const load = useCallback(async () => {
-    current.current?.abort();
-    const mine = (current.current = new AbortController());
-    setState("loading");
-    try {
-      const { passkeys } = await get<{ passkeys?: unknown }>(basePath, "/passkeys", mine.signal);
-      if (mine.signal.aborted) return;
-      if (!isPasskeys(passkeys)) throw new ApiError("other", 200);
-      setItems(passkeys);
-      setState("ready");
-    } catch (err) {
-      if (mine.signal.aborted) return;
-      const signedOut = asError(err).status === 401;
-      if (signedOut) setItems(null);
-      setState(signedOut ? "signed_out" : "failed");
-    }
-  }, [basePath]);
-  useEffect(() => {
-    void load();
-    return () => current.current?.abort();
-  }, [load]);
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -505,24 +501,15 @@ export function Passkeys(props: {
       await load();
     } catch (err) {
       const e = asError(err);
-      if (e.status === 401) {
-        current.current?.abort();
-        setItems(null);
-        setState("signed_out");
-      } else setError(e.key);
+      if (e.status === 401) signedOut();
+      else setError(e.key);
     } finally {
       setBusy(false);
     }
   };
 
   const signInLink = () => (
-    <a
-      className="app-auth-signin-link"
-      href={withReturn(
-        props.signInHref ?? "/login",
-        props.returnTo ?? `${window.location.pathname}${window.location.search}`,
-      )}
-    >
+    <a className="app-auth-signin-link" href={withReturn(props.signInHref ?? "/login", props.returnTo ?? here())}>
       {t.signIn}
     </a>
   );
@@ -539,13 +526,30 @@ export function Passkeys(props: {
   const add = () =>
     run(async () => {
       await addPasskey(basePath);
+      props.onChange?.();
+    });
+
+  const confirm = () =>
+    run(async () => {
+      if (!(await confirmPasskey(basePath))) throw new ApiError("fresh_required", 0);
     });
 
   return (
     <section className="app-auth app-auth-passkeys" aria-busy={state === "loading" || undefined}>
       <h2 className="app-auth-title">{t.passkeys}</h2>
-      {error && <Message kind="error">{t.errors[error]}</Message>}
-      {error === "fresh_required" && signInLink()}
+      {error && (
+        <Message kind="error">
+          {error === "fresh_required" && props.passkeyOnly ? t.confirmFirst : t.errors[error]}
+        </Message>
+      )}
+      {error === "fresh_required" &&
+        (props.passkeyOnly ? (
+          <button className="app-auth-button" type="button" disabled={busy} onClick={() => void confirm()}>
+            {t.confirmPasskey}
+          </button>
+        ) : (
+          signInLink()
+        ))}
       {state === "loading" && items === null && <Message kind="info">{t.loading}</Message>}
       {state === "failed" && (
         <>
@@ -600,7 +604,12 @@ export function Passkeys(props: {
                   className="app-auth-button app-auth-danger"
                   type="button"
                   disabled={busy}
-                  onClick={() => void run(() => post(basePath, "/passkeys/delete", { id: p.id }))}
+                  onClick={() =>
+                    void run(async () => {
+                      await post(basePath, "/passkeys/delete", { id: p.id });
+                      props.onChange?.();
+                    })
+                  }
                 >
                   {t.remove}
                 </button>

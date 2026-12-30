@@ -551,6 +551,24 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
           ...(enrolment ? { enrolment: { email: enrolment.email, expiresAt: enrolment.expiresAt } } : {}),
         });
       }
+      if (method === "GET" && route === "/account") {
+        const s = await check(readCookie(request.headers.get("cookie"), c.cookies.session));
+        if (!s || s.method === "enrolment") return json(401, { error: "signed_out" });
+        const [createdAt, passkeys] = await Promise.all([store.userCreatedAt(s.userId), store.passkeyCount(s.userId)]);
+        // Deleted between the two reads.
+        if (createdAt === null) return json(401, { error: "signed_out" });
+        return json(200, {
+          email: s.email,
+          createdAt: new Date(createdAt).toISOString(),
+          passkeys,
+          passkeyOnly: c.passkeyOnly,
+          session: {
+            method: s.method,
+            signedInAt: new Date(s.authenticatedAt).toISOString(),
+            expiresAt: new Date(s.expiresAt).toISOString(),
+          },
+        });
+      }
       if (method === "GET" && route === "/passkeys") {
         const s = await check(readCookie(request.headers.get("cookie"), c.cookies.session));
         if (!s || s.method === "enrolment") return json(401, { error: "signed_out" });
