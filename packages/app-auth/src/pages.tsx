@@ -19,6 +19,7 @@ import { P } from "./page-strings.ts";
 import { Avatar, ProfileForm, useProfile } from "./profile-form.tsx";
 import { R } from "./profile-strings.ts";
 import { type AuthUiProps, Passkeys, Register, SignIn, SignOut } from "./react.tsx";
+import { Activity, Sessions } from "./security.tsx";
 import { T, type UiLocale } from "./strings.ts";
 import { Message, here, useResource, withReturn } from "./ui.tsx";
 
@@ -227,9 +228,6 @@ function AccountFrame(
 
 const day = (locale: UiLocale, iso: string) =>
   new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(new Date(iso));
-const moment = (locale: UiLocale, iso: string) =>
-  new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short" }).format(new Date(iso));
-
 /** Name, picture and address. Without its profile, somebody is still their address. */
 function Person({ basePath, email }: { basePath?: string; email: string }) {
   const { data } = useProfile(basePath);
@@ -307,20 +305,13 @@ export function SecurityPage(props: PageProps) {
             onChange={reload}
           />
           {a.passkeys < 2 && <p className="app-auth-hint">{a.passkeys === 0 ? p.noPasskeyTip : p.onePasskeyTip}</p>}
+          <Sessions basePath={props.basePath} locale={locale} signInHref={props.signInHref} />
           <section className="app-auth-session">
-            <h2 className="app-auth-title">{p.thisSession}</h2>
-            <dl className="app-auth-facts">
-              <dt>{p.signedInAt}</dt>
-              <dd>
-                {moment(locale, a.session.signedInAt)}, {a.session.method === "passkey" ? p.usedPasskey : p.usedCode}
-              </dd>
-              <dt>{p.until}</dt>
-              <dd>{moment(locale, a.session.expiresAt)}</dd>
-            </dl>
             <SignOut basePath={props.basePath} locale={locale} afterSignOut={props.homeHref} />
             <p className="app-auth-hint">{p.everywhereHelp}</p>
             <SignOut basePath={props.basePath} locale={locale} afterSignOut={props.homeHref} everywhere />
           </section>
+          <Activity basePath={props.basePath} locale={locale} signInHref={props.signInHref} />
         </>
       )}
     </AccountFrame>

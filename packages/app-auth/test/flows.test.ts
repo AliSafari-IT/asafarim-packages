@@ -62,7 +62,7 @@ describe.skipIf(!ADMIN)("app-auth flows (PostgreSQL)", () => {
     pool = new pg.Pool({ connectionString: url.toString(), max: 4 });
     // DROP DATABASE … WITH (FORCE) in afterAll terminates idle clients (57P01); that is expected, not a test error.
     pool.on("error", () => undefined);
-    expect(await migrate(pool)).toEqual([1, 2, 3, 4]);
+    expect(await migrate(pool)).toEqual([1, 2, 3, 4, 5]);
     expect(await migrate(pool)).toEqual([]); // idempotent
   });
 
@@ -163,6 +163,86 @@ describe.skipIf(!ADMIN)("app-auth flows (PostgreSQL)", () => {
         passkeyOnly: false,
         session: { method: "code", signedInAt: at },
       },
+    });
+  });
+
+  describe("the person's own sessions", () => {
+    type Session = { id: string; current: boolean; method: string };
+    const list = async (b: ReturnType<typeof browser>) => (await b.get("/sessions")).body.sessions as Session[];
+    async function secondBrowser(auth: AppAuth, email: string) {
+      const b = browser(auth);
+      now += 60_000;
+      await b.post("/email/start", { email });
+      expect((await b.post("/email/verify", { code: lastCode() })).status).toBe(200);
+      return b;
+    }
+
+    it("ends one and leaves the others open", async () => {
+      const auth = make();
+      const { b: a } = await registerAndSignIn(auth);
+      const b = await secondBrowser(auth, "new@example.com");
+      const { b: stranger } = await registerAndSignIn(auth, "other@example.com");
+      const seen = await list(a);
+      expect(seen.map((s) => s.current)).toEqual([false, true]); // the most recently used first
+      expect(await list(stranger)).toHaveLength(1);
+      // a handle, never the stored hash of the token
+      const { rows } = await pool.query("SELECT id FROM app_auth_sessions");
+      const text = JSON.stringify((await a.get("/sessions")).body);
+      for (const r of rows) expect(text).not.toContain(r.id);
+
+      const target = seen.find((s) => !s.current)!.id;
+      expect((await stranger.post("/sessions/revoke", { id: target })).status).toBe(404);
+      expect((await b.get("/session")).body.user).not.toBeNull();
+      expect((await a.post("/sessions/revoke", { id: target })).status).toBe(200);
+      expect((await b.get("/session")).body.user).toBeNull();
+      expect((await b.get("/sessions")).status).toBe(401);
+      expect((await a.get("/session")).body.user).not.toBeNull();
+      expect((await a.post("/sessions/revoke", { id: target })).status).toBe(404);
+      expect((await a.post("/sessions/revoke", { id: "x" })).status).toBe(400);
+      expect((await stranger.get("/session")).body.user).not.toBeNull();
+    });
+
+    it("ends all others, and an ended session is not trusted in an outage", async () => {
+      const auth = make();
+      const { b: a } = await registerAndSignIn(auth);
+      const b = await secondBrowser(auth, "new@example.com");
+      await b.get("/session"); // checked just now, so an outage would trust it
+      expect((await a.post("/sessions/revoke-others")).body).toEqual({ ok: true, ended: 1 });
+      expect(await list(a)).toHaveLength(1);
+      failing = true;
+      expect((await a.get("/session")).body.user).not.toBeNull(); // the grace period
+      expect((await b.get("/session")).status).toBe(503);
+      expect((await a.post("/sessions/revoke-others")).status).toBe(503); // not confirmed, and it says so
+    });
+
+    it("leaves out sessions that no longer open the app", async () => {
+      const auth = make({ session: { idleMinutes: 10 } });
+      await registerAndSignIn(auth);
+      now += 11 * 60_000;
+      const b = await secondBrowser(auth, "new@example.com");
+      expect(await list(b)).toHaveLength(1);
+    });
+
+    it("signs out when it ends itself", async () => {
+      const auth = make();
+      const { b } = await registerAndSignIn(auth);
+      await b.post("/sessions/revoke", { id: (await list(b))[0]!.id });
+      expect([...b.jar.keys()].some((k) => k.endsWith(".sid"))).toBe(false);
+    });
+
+    it("shows a person their own recent activity, without internals", async () => {
+      const auth = make();
+      const { b } = await registerAndSignIn(auth);
+      const { b: stranger } = await registerAndSignIn(auth, "other@example.com");
+      now += 1000;
+      await stranger.post("/logout", { everywhere: true });
+      now += 1000;
+      await b.post("/sessions/revoke-others");
+      await new Promise((r) => setTimeout(r, 50)); // audit rows are written in the background
+      const { activity } = (await b.get("/activity")).body as { activity: { type: string; at: string }[] };
+      expect(activity.map((x) => x.type)).toEqual(["other_sessions_ended", "registered"]);
+      expect(activity[0]!.at).toBe(new Date(now).toISOString());
+      expect((await browser(auth).get("/activity")).status).toBe(401);
     });
   });
 

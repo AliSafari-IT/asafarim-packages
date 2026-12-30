@@ -114,12 +114,26 @@ const TEN_MIN = 600;
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Audit events that a person sees about themselves, and what they are called there. Anything else stays internal. */
+const ACTIVITY: Record<string, (outcome: string) => string | null> = {
+  signup: () => "registered",
+  signin: (o) => (o === "code" ? "signed_in_code" : o === "passkey" ? "signed_in_passkey" : null),
+  signout: (o) => (o === "local" ? "signed_out" : "signed_out_everywhere"),
+  "session.revoke": (o) => (o === "one" ? "session_ended" : "other_sessions_ended"),
+  "passkey.add": (o) => (o === "ok" ? "passkey_added" : null),
+  "passkey.remove": () => "passkey_removed",
+  "admin.reset": () => "reset_by_admin",
+};
+
 export function createAppAuth(config: AppAuthConfig): AppAuth {
   const c = resolveConfig(config);
   const store = createStore(c);
   const profiles = c.profile ? createProfiles(c.profile, LOCALES, c.db) : null;
   // D3: the last successful check per session, used only while the database is unreachable.
   const lastGood = new Map<string, { row: SessionRow; checkedAt: number }>();
+
+  /** An ended session is not trusted through an outage either, in this process. */
+  const forget = (ids: readonly string[]) => ids.forEach((id) => lastGood.delete(id));
 
   const localeOf = (v: unknown): Locale =>
     (LOCALES as readonly string[]).includes(String(v)) ? (v as Locale) : c.defaultLocale;
@@ -540,6 +554,31 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
     ]);
   }
 
+  // --- the person's own sessions and activity
+
+  async function sessionList(current: { id: string; userId: string }): Promise<Response> {
+    const sessions = await store.activeSessions(current.userId);
+    return json(200, {
+      sessions: sessions.map((s) => ({
+        id: s.handle,
+        current: s.id === current.id,
+        method: s.method,
+        signedInAt: new Date(s.createdAt).toISOString(),
+        lastSeenAt: new Date(s.lastSeenAt).toISOString(),
+        expiresAt: new Date(s.expiresAt).toISOString(),
+      })),
+    });
+  }
+
+  async function activityList(userId: string): Promise<Response> {
+    const rows = await store.activity(userId, Object.keys(ACTIVITY), 50);
+    const activity = rows.flatMap(({ at, event, outcome }) => {
+      const type = ACTIVITY[event]!(outcome);
+      return type ? [{ type, at: new Date(at).toISOString() }] : [];
+    });
+    return json(200, { activity: activity.slice(0, 20) });
+  }
+
   // --- profiles
 
   /** Whose profile it is comes from the session alone. Only listed fields can change. */
@@ -605,6 +644,11 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
           },
         });
       }
+      if (method === "GET" && (route === "/sessions" || route === "/activity")) {
+        const s = await check(readCookie(request.headers.get("cookie"), c.cookies.session));
+        if (!s || s.method === "enrolment") return json(401, { error: "signed_out" });
+        return route === "/sessions" ? await sessionList(s) : await activityList(s.userId);
+      }
       if (method === "GET" && route === "/profile" && profiles) {
         const s = await check(readCookie(request.headers.get("cookie"), c.cookies.session));
         if (!s || s.method === "enrolment") return json(401, { error: "signed_out" });
@@ -657,14 +701,30 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
       switch (route) {
         case "/logout": {
           if (body.everywhere === true) {
-            const n = await store.revokeUserSessions(s.userId);
-            void store.audit("signout", `everywhere_${n}`, s.userId);
+            const ended = await store.revokeUserSessions(s.userId);
+            forget(ended);
+            void store.audit("signout", `everywhere_${ended.length}`, s.userId);
           } else {
             await store.revokeSession(s.id);
             void store.audit("signout", "local", s.userId);
           }
           lastGood.delete(s.id);
           return json(200, { ok: true }, [clearCookie(c.cookies.session, c.secure)]);
+        }
+        case "/sessions/revoke": {
+          if (typeof body.id !== "string" || !UUID.test(body.id)) return json(400, { error: "invalid_request" });
+          const ended = await store.revokeByHandle(s.userId, body.id);
+          if (ended === null) return json(404, { error: "not_found" });
+          forget([ended]);
+          void store.audit("session.revoke", "one", s.userId);
+          // Its own session: the same as signing out.
+          return json(200, { ok: true }, ended === s.id ? [clearCookie(c.cookies.session, c.secure)] : []);
+        }
+        case "/sessions/revoke-others": {
+          const ended = await store.revokeUserSessions(s.userId, s.id);
+          forget(ended);
+          void store.audit("session.revoke", `others_${ended.length}`, s.userId);
+          return json(200, { ok: true, ended: ended.length });
         }
         case "/profile":
           if (profiles) return await saveProfile(s.userId, body);
@@ -729,7 +789,11 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
       const s = await lookup(token, options);
       return s ? asEnrolment(s) : null;
     },
-    revokeUser: (userId) => store.revokeUserSessions(userId),
+    async revokeUser(userId) {
+      const ended = await store.revokeUserSessions(userId);
+      forget(ended);
+      return ended.length;
+    },
     profile: async (userId) => (profiles ? (await profiles.load(userId)).profile : null),
     publicProfile: async (userId) => (profiles ? profiles.publicView(userId) : null),
     purge: () => store.purge(c.auditRetentionMs),

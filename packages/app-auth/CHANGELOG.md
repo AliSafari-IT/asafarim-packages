@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.10.0
+
+People see where they are signed in, and can end one session.
+
+- `GET /sessions`, `POST /sessions/revoke` and `POST /sessions/revoke-others`: the caller's own open sessions. A session
+  is named by a new random handle, never by the stored hash of its token. No device names and no locations: the package
+  does not collect them.
+- `GET /activity`: the person's last 20 sign-ins, sign-outs, passkey changes and resets, from the audit the package
+  keeps already.
+- `<Sessions />` and `<Activity />` in `./react`; `SecurityPage` shows both.
+- Fixed: a session ended with "sign out everywhere" or `auth.revokeUser` could still be trusted by the same process
+  during a database outage, for the length of the grace period. It no longer is.
+- Migration 5: `app_auth_sessions.handle` and an index on `app_auth_audit`.
+
 ## 0.9.0
 
 Optional profiles and preferences. Without `profile` in `createAppAuth` nothing changes, apart from an empty table.

@@ -89,7 +89,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
 | `SignInHelpPage` | `/help/sign-in`     | missing codes, failing and lost passkeys; `support` for your own contacts |
 | `AccountPage`    | `/account`          | initials, address, member since, how the person signs in                  |
 | `ProfilePage`    | `/account/profile`  | name, picture, preferences and the app's own fields (see Profiles)        |
-| `SecurityPage`   | `/account/security` | passkeys, this session, sign out here or everywhere                       |
+| `SecurityPage`   | `/account/security` | passkeys, open sessions, recent activity, sign out                        |
 
 All take `appName`, `logo`, `aside`, `legal`, `footer`, `locale`, `theme` and the paths of the other pages (`signInHref`,
 `registerHref`, `helpHref`, `accountHref`, `securityHref`, `profileHref`, `homeHref`). The pages only show data; guard the account pages
@@ -220,6 +220,9 @@ if it throws. So the app's audit trail never misses a factor change.
 | GET    | `/account`                                              | the address, creation date, number of passkeys and this session                                                          |
 | GET    | `/profile`                                              | the profile, its revision and what the form needs; 404 or 405 without `profile`                                          |
 | POST   | `/profile`                                              | `{ revision, changes }`; 400 `invalid_profile` with `fields`, 409 `profile_conflict`                                     |
+| GET    | `/sessions`                                             | the open sessions of this person: `{ id, current, method, signedInAt, lastSeenAt, expiresAt }`                           |
+| POST   | `/sessions/revoke`, `/sessions/revoke-others`           | end one (`{ id }`), or all but this one; 404 for one that is not theirs or has ended                                     |
+| GET    | `/activity`                                             | the last 20 events of this person's sign-in, for `auditRetentionDays`                                                    |
 | POST   | `/email/start`                                          | `{ email, intent: "signin" \| "register", locale? }` → 202 `{ expiresIn, resendAfter }`, always the same for any address |
 | POST   | `/email/verify`                                         | `{ code, returnTo? }` → session cookie                                                                                   |
 | POST   | `/passkey/login/options`, `/passkey/login/verify`       | passkey sign-in (discoverable credentials)                                                                               |
@@ -248,7 +251,9 @@ Every POST must be same-origin (`Origin` equal to `origin`, or `Sec-Fetch-Site: 
 - Sessions: 30-day absolute and 7-day idle bounds by default (`session.*Days` or `session.*Minutes`), rotated at
   sign-in, revocable (here or everywhere). While the
   database is unreachable a session checked in the last 15 minutes stays valid; after that
-  nobody gets in until the database is back, but the session itself is not ended.
+  nobody gets in until the database is back, but the session itself is not ended. With several processes, a session ended
+  just before an outage can stay trusted for that window in a process other than the one that ended it; shorten
+  `session.storeOutageGraceMinutes` if that matters to you.
 - No passwords, no external providers, no custom cryptography.
 
 ## Tables
