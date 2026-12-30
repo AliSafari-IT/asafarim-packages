@@ -78,6 +78,19 @@ import { SignIn, Register, Passkeys, SignOut } from "@asafarim/app-auth/react";
 
 The components are unstyled; style the `app-auth-…` classes in the app.
 
+The links between `<SignIn />` and `<Register />` carry `returnTo` along as `?returnTo=…`. Read it back in the page with
+`safeReturnPath`, which turns anything but a local path into `/`:
+
+```tsx
+// app/login/page.tsx
+import { SignIn } from "@asafarim/app-auth/react";
+import { safeReturnPath } from "@asafarim/app-auth/server"; // in a client component: from ./react
+
+export default async function Page({ searchParams }: { searchParams: Promise<{ returnTo?: string }> }) {
+  return <SignIn returnTo={safeReturnPath((await searchParams).returnTo)} />;
+}
+```
+
 ### Your own code e-mail
 
 `mailer` is any `{ send(message) }`. Besides the ready plain-text `subject` and `text`, the message carries `code`,
@@ -135,17 +148,17 @@ if it throws. So the app's audit trail never misses a factor change.
 
 ## Endpoints (under `basePath`, default `/api/auth`)
 
-| Method | Route                                                   |                                                                                             |
-| ------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| GET    | `/session`                                              | `{ user: { id, email, fresh, method, passkeyCheckedAt } \| null, enrolment? }`              |
-| POST   | `/email/start`                                          | `{ email, intent: "signin" \| "register", locale? }` → 202, always the same for any address |
-| POST   | `/email/verify`                                         | `{ code, returnTo? }` → session cookie                                                      |
-| POST   | `/passkey/login/options`, `/passkey/login/verify`       | passkey sign-in (discoverable credentials)                                                  |
-| POST   | `/passkey/register/options`, `/passkey/register/verify` | add a passkey (fresh, or a first one in an enrolment session)                               |
-| POST   | `/passkey/confirm/options`, `/passkey/confirm/verify`   | step-up: re-check one of the user's own passkeys on this session                            |
-| GET    | `/passkeys`                                             | the user's passkeys                                                                         |
-| POST   | `/passkeys/rename`, `/passkeys/delete`                  | delete needs a fresh session; passkey-only mode keeps the last one                          |
-| POST   | `/logout`                                               | `{ everywhere?: boolean }`                                                                  |
+| Method | Route                                                   |                                                                                                                          |
+| ------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| GET    | `/session`                                              | `{ user: { id, email, fresh, method, passkeyCheckedAt } \| null, enrolment? }`                                           |
+| POST   | `/email/start`                                          | `{ email, intent: "signin" \| "register", locale? }` → 202 `{ expiresIn, resendAfter }`, always the same for any address |
+| POST   | `/email/verify`                                         | `{ code, returnTo? }` → session cookie                                                                                   |
+| POST   | `/passkey/login/options`, `/passkey/login/verify`       | passkey sign-in (discoverable credentials)                                                                               |
+| POST   | `/passkey/register/options`, `/passkey/register/verify` | add a passkey (fresh, or a first one in an enrolment session)                                                            |
+| POST   | `/passkey/confirm/options`, `/passkey/confirm/verify`   | step-up: re-check one of the user's own passkeys on this session                                                         |
+| GET    | `/passkeys`                                             | the user's passkeys                                                                                                      |
+| POST   | `/passkeys/rename`, `/passkeys/delete`                  | delete needs a fresh session; passkey-only mode keeps the last one                                                       |
+| POST   | `/logout`                                               | `{ everywhere?: boolean }`                                                                                               |
 
 Every POST must be same-origin (`Origin` equal to `origin`, or `Sec-Fetch-Site: same-origin`) and JSON.
 

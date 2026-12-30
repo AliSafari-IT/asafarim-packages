@@ -103,6 +103,8 @@ describe("http", () => {
     ["https://evil.example", "/"],
     ["/\\evil", "/"],
     ["relative", "/"],
+    ["/.//evil.example", "/"],
+    ["/a/..//evil.example", "/"],
     [undefined, "/"],
   ])("return path %s → %s", (raw, expected) => {
     expect(safeReturnPath(raw)).toBe(expected);

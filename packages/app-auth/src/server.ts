@@ -23,6 +23,7 @@ import { clearCookie, clientIp, json, readCookie, readJson, safeReturnPath, same
 import { type PasskeyRow, type PurgeCounts, type SessionMethod, type SessionRow, createStore } from "./store.ts";
 export type { PurgeCounts } from "./store.ts";
 
+export { safeReturnPath } from "./paths.ts";
 export { AppAuthConfigError, DEFAULT_LIMITS, LOCALES } from "./config.ts";
 export type { AppAuthConfig, Limits, Locale, Logger, MailMessage, Mailer, Queryable, SecurityEvent } from "./config.ts";
 
@@ -241,13 +242,16 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
     const locale = localeOf(body.locale);
     const ip = clientIp(request, c.trustProxy);
     const L = c.limits;
-    if (c.now() < mailDownUntil) return json(503, { error: "mail_unavailable" });
+    if (c.now() < mailDownUntil)
+      return json(503, { error: "mail_unavailable", retryAfter: Math.ceil((mailDownUntil - c.now()) / 1000) });
     // Spent global budget: refused for everyone alike. It is only read here; `deliver` counts real sends.
     const global = await store.peek("send-global", "all", 86_400);
     if (global.hits >= L.sendGlobalPerDay) {
       void store.audit("code.send", "refused_send-global");
       return tooMany(global.retryAfter);
     }
+    // When the next request can succeed. It follows from the limits alone, so it says nothing about the address.
+    let resendAfter = 0;
     // The same limits for every address, known or not: the answer must not tell them apart.
     for (const [kind, value, max, win] of [
       ["send-ip", ip, L.sendPerIp, TEN_MIN],
@@ -255,11 +259,13 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
       ["send-hour", email, L.sendPerHour, 3600],
       ["send-day", email, L.sendPerDay, 86_400],
     ] as const) {
-      const retry = await limited(kind, value, max, win);
-      if (retry !== null) {
+      if (value === null) continue;
+      const hit = await store.hit(kind, value, max, win);
+      if (!hit.ok) {
         void store.audit("code.send", `refused_${kind}`);
-        return tooMany(retry);
+        return tooMany(hit.retryAfter);
       }
+      if (hit.hits >= max) resendAfter = Math.max(resendAfter, hit.retryAfter);
     }
     const user = await store.userByEmail(email);
     // Who gets a code: an active account (sign in, or "register" for an address that already has one), or a new
@@ -278,7 +284,7 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
     // The e-mail goes out after the response, so known and unknown addresses take the same time.
     if (send) c.defer(deliver(id, email, code, kind, locale, user?.id));
     else void store.audit("code.send", "not_sent");
-    return json(202, { ok: true, expiresIn: CODE_TTL_MS / 1000 }, [
+    return json(202, { ok: true, expiresIn: CODE_TTL_MS / 1000, resendAfter }, [
       setCookie(c.cookies.pending, token, CODE_TTL_MS / 1000, c.secure),
     ]);
   }

@@ -372,13 +372,13 @@ export function createStore(c: ResolvedConfig) {
     },
 
     // --- limits
-    /** Counts one hit in the current fixed window. */
+    /** Counts one hit in the current fixed window. `retryAfter`: the seconds until the next window. */
     async hit(
       kind: string,
       value: string,
       max: number,
       windowSec: number,
-    ): Promise<{ ok: true } | { ok: false; retryAfter: number }> {
+    ): Promise<{ ok: boolean; hits: number; retryAfter: number }> {
       const now = c.now();
       const w = windowSec * 1000;
       const start = Math.floor(now / w) * w;
@@ -392,9 +392,8 @@ export function createStore(c: ResolvedConfig) {
         void db
           .query("DELETE FROM app_auth_limits WHERE window_start < $1", [iso(now - 2 * 24 * 3600 * 1000)])
           .catch(() => {});
-      return Number(rows[0]?.hits ?? 0) <= max
-        ? { ok: true }
-        : { ok: false, retryAfter: Math.ceil((start + w - now) / 1000) };
+      const hits = Number(rows[0]?.hits ?? 0);
+      return { ok: hits <= max, hits, retryAfter: Math.ceil((start + w - now) / 1000) };
     },
 
     /** The current window's count, without counting a hit. */

@@ -1,5 +1,7 @@
-/** Fetch-API helpers: JSON responses, cookies, the same-origin check, the client IP and safe return paths. */
+/** Fetch-API helpers: JSON responses, cookies, the same-origin check and the client IP. */
 import { isIP } from "node:net";
+
+export { safeReturnPath } from "./paths.ts";
 
 export function json(status: number, body: unknown, cookies: readonly string[] = []): Response {
   const headers = new Headers({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -42,21 +44,6 @@ export function clientIp(request: Request, trustProxy: boolean): string | null {
   if (!xff) return null;
   const last = xff.split(",").pop()?.trim() ?? "";
   return isIP(last) ? last : null;
-}
-
-/** A local path to return to after sign-in, or "/" when the value isn't one (no other origin, no `//host`). */
-export function safeReturnPath(raw: unknown): string {
-  if (typeof raw !== "string" || raw.length > 512) return "/";
-  if (!raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return "/";
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f]/.test(raw)) return "/";
-  try {
-    const u = new URL(raw, "https://app.invalid");
-    if (u.origin !== "https://app.invalid") return "/";
-    return `${u.pathname}${u.search}${u.hash}`;
-  } catch {
-    return "/";
-  }
 }
 
 const MAX_BODY = 16 * 1024;
