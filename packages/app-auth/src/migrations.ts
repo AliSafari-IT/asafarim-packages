@@ -129,6 +129,25 @@ ALTER TABLE app_auth_challenges ADD CONSTRAINT app_auth_challenges_kind_check
   CHECK (kind IN ('passkey_register', 'passkey_login', 'passkey_confirm'));
 `,
   },
+  {
+    version: 4,
+    name: "optional profiles (0.9.0)",
+    sql: `
+-- What a person says about themselves and how they like the app. Empty until the app switches profiles on.
+CREATE TABLE app_auth_profiles (
+  user_id      uuid PRIMARY KEY REFERENCES app_auth_users (id) ON DELETE CASCADE,
+  display_name text CHECK (length(display_name) BETWEEN 1 AND 320),
+  locale       text,
+  time_zone    text,
+  avatar       text,
+  is_public    boolean NOT NULL DEFAULT false,
+  -- the app's own fields
+  fields       jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(fields) = 'object'),
+  revision     integer NOT NULL,
+  updated_at   timestamptz NOT NULL DEFAULT now()
+);
+`,
+  },
 ];
 
 /** Applies the missing migrations. Returns the versions it applied (empty when up to date). */

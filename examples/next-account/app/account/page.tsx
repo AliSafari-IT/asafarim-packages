@@ -5,5 +5,5 @@ import { appName } from "../../lib/page";
 
 export default async function Page() {
   await requireUser("/account");
-  return <AccountPage appName={appName} />;
+  return <AccountPage appName={appName} features={{ profile: true }} />;
 }

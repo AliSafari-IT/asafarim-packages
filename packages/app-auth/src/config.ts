@@ -3,6 +3,8 @@
  * and its secret. Nothing here points at another service.
  */
 
+import type { ProfileConfig } from "./profile.ts";
+
 /**
  * The part of `pg.Pool` (or `pg.Client`) the package uses: one statement at a time. `signIn: "passkey"` also needs the
  * pool's `connect()` (a transaction keeps a user's last passkey), so pass the `pg.Pool` itself there; a `{ query }`
@@ -124,6 +126,8 @@ export interface AppAuthConfig {
    * deleted again and the request fails; for a removal the event runs first and nothing is deleted if it throws.
    */
   onSecurityEvent?: (event: SecurityEvent) => Promise<void>;
+  /** Optional profiles: `{}` for a name, language and time zone; add fields and pictures of the app. Default: none. */
+  profile?: ProfileConfig;
   /** Tests only. */
   now?: () => number;
 }
@@ -151,6 +155,7 @@ export interface ResolvedConfig {
   auditRetentionMs: number;
   defer: (work: Promise<void>) => void;
   onSecurityEvent: (event: SecurityEvent) => Promise<void>;
+  profile: ProfileConfig | null;
   log: Logger;
   now: () => number;
 }
@@ -244,6 +249,7 @@ export function resolveConfig(c: AppAuthConfig): ResolvedConfig {
     auditRetentionMs: positive(c.auditRetentionDays, 90, "auditRetentionDays") * day,
     defer: c.defer ?? ((work) => void work.catch(() => {})),
     onSecurityEvent: c.onSecurityEvent ?? (async () => {}),
+    profile: c.profile ?? null,
     log: c.log ?? silent,
     now: c.now ?? Date.now,
   };

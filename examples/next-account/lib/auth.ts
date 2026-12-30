@@ -23,6 +23,21 @@ export const getAuth = () =>
     db: new pg.Pool({ connectionString: need("DATABASE_URL") }),
     secret: need("APP_AUTH_SECRET"),
     mailer: terminal,
+    profile: {
+      avatars: () => [
+        { ref: "circle", url: "/avatars/circle.svg", label: "Circle" },
+        { ref: "triangle", url: "/avatars/triangle.svg", label: "Triangle" },
+        { ref: "wave", url: "/avatars/wave.svg", label: "Wave" },
+      ],
+      allowPublic: true,
+      // This app's own fields. The package only checks, stores and shows them.
+      fields: {
+        bio: { type: "longtext", label: "About you", max: 500, public: true },
+        organization: { type: "text", label: "Organization", public: true },
+        website: { type: "url", label: "Website", public: true },
+        news: { type: "boolean", label: "Email me about new features", group: "preferences" },
+      },
+    },
     signIn: process.env.PASSKEY_ONLY ? "passkey" : "code-or-passkey",
   }));
 

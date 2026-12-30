@@ -1,0 +1,128 @@
+/** The words of the profile form, in the four languages. Internal. */
+import type { UiLocale } from "./strings.ts";
+
+const en = {
+  title: "Personal information",
+  preferences: "Preferences",
+  displayName: "Display name",
+  displayNameHelp: "How the app addresses you. You can leave it empty.",
+  avatar: "Picture",
+  initials: "Initials",
+  language: "Language",
+  timeZone: "Time zone",
+  notSet: "Not set",
+  useDevice: "Use this device's time zone",
+  visibility: "Let others see my public profile",
+  visibilityHelp: "Shows your name, picture and the fields marked “public”. Never your email address.",
+  isPublic: "public",
+  save: "Save changes",
+  saved: "Your changes are saved.",
+  cancel: "Undo changes",
+  loading: "Loading your profile…",
+  loadFailed: "We couldn't load your profile. Check your connection and try again.",
+  saveFailed: "Your changes aren't saved. They're still here: try again.",
+  conflict:
+    "Your profile was changed somewhere else in the meantime. Your edits are still here: check them and save again.",
+  check: "Some fields need your attention.",
+  signedOut: "You're signed out, so your changes aren't saved. Sign in in another tab, then save again here.",
+  too_long: "This is too long.",
+  too_long_max: "At most {max} characters.",
+  invalid: "This can't be used here.",
+  invalid_url: "Enter a full address, such as https://example.com.",
+};
+export type ProfileStrings = typeof en;
+
+const nl: ProfileStrings = {
+  title: "Persoonlijke gegevens",
+  preferences: "Voorkeuren",
+  displayName: "Weergavenaam",
+  displayNameHelp: "Zo spreekt de app je aan. Je mag dit leeg laten.",
+  avatar: "Afbeelding",
+  initials: "Initialen",
+  language: "Taal",
+  timeZone: "Tijdzone",
+  notSet: "Niet ingesteld",
+  useDevice: "Tijdzone van dit toestel gebruiken",
+  visibility: "Anderen mogen mijn openbare profiel zien",
+  visibilityHelp: "Toont je naam, afbeelding en de velden met “openbaar”. Nooit je e-mailadres.",
+  isPublic: "openbaar",
+  save: "Wijzigingen opslaan",
+  saved: "Je wijzigingen zijn opgeslagen.",
+  cancel: "Wijzigingen ongedaan maken",
+  loading: "Je profiel wordt geladen…",
+  loadFailed: "We konden je profiel niet laden. Controleer je verbinding en probeer opnieuw.",
+  saveFailed: "Je wijzigingen zijn niet opgeslagen. Ze staan hier nog: probeer opnieuw.",
+  conflict:
+    "Je profiel is intussen ergens anders gewijzigd. Je aanpassingen staan hier nog: controleer ze en sla opnieuw op.",
+  check: "Sommige velden vragen je aandacht.",
+  signedOut:
+    "Je bent afgemeld, dus je wijzigingen zijn niet opgeslagen. Meld je aan in een ander tabblad en sla hier opnieuw op.",
+  too_long: "Dit is te lang.",
+  too_long_max: "Hoogstens {max} tekens.",
+  invalid: "Dit kan hier niet gebruikt worden.",
+  invalid_url: "Vul een volledig adres in, zoals https://example.com.",
+};
+
+const fr: ProfileStrings = {
+  title: "Informations personnelles",
+  preferences: "Préférences",
+  displayName: "Nom affiché",
+  displayNameHelp: "Le nom que l'application utilise pour vous. Vous pouvez le laisser vide.",
+  avatar: "Image",
+  initials: "Initiales",
+  language: "Langue",
+  timeZone: "Fuseau horaire",
+  notSet: "Non défini",
+  useDevice: "Utiliser le fuseau horaire de cet appareil",
+  visibility: "Laisser les autres voir mon profil public",
+  visibilityHelp: "Montre votre nom, votre image et les champs marqués « public ». Jamais votre adresse e-mail.",
+  isPublic: "public",
+  save: "Enregistrer les modifications",
+  saved: "Vos modifications sont enregistrées.",
+  cancel: "Annuler les modifications",
+  loading: "Chargement de votre profil…",
+  loadFailed: "Impossible de charger votre profil. Vérifiez votre connexion et réessayez.",
+  saveFailed: "Vos modifications ne sont pas enregistrées. Elles sont toujours ici : réessayez.",
+  conflict:
+    "Votre profil a été modifié ailleurs entre-temps. Vos modifications sont toujours ici : vérifiez-les et enregistrez à nouveau.",
+  check: "Certains champs demandent votre attention.",
+  signedOut:
+    "Vous êtes déconnecté : vos modifications ne sont pas enregistrées. Connectez-vous dans un autre onglet, puis enregistrez à nouveau ici.",
+  too_long: "C'est trop long.",
+  too_long_max: "{max} caractères au maximum.",
+  invalid: "Cette valeur ne peut pas être utilisée ici.",
+  invalid_url: "Saisissez une adresse complète, comme https://example.com.",
+};
+
+const de: ProfileStrings = {
+  title: "Persönliche Angaben",
+  preferences: "Einstellungen",
+  displayName: "Anzeigename",
+  displayNameHelp: "So spricht die App Sie an. Sie können das Feld leer lassen.",
+  avatar: "Bild",
+  initials: "Initialen",
+  language: "Sprache",
+  timeZone: "Zeitzone",
+  notSet: "Nicht festgelegt",
+  useDevice: "Zeitzone dieses Geräts verwenden",
+  visibility: "Andere dürfen mein öffentliches Profil sehen",
+  visibilityHelp: "Zeigt Ihren Namen, Ihr Bild und die mit „öffentlich“ markierten Felder. Nie Ihre E-Mail-Adresse.",
+  isPublic: "öffentlich",
+  save: "Änderungen speichern",
+  saved: "Ihre Änderungen sind gespeichert.",
+  cancel: "Änderungen verwerfen",
+  loading: "Ihr Profil wird geladen…",
+  loadFailed: "Ihr Profil konnte nicht geladen werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+  saveFailed: "Ihre Änderungen sind nicht gespeichert. Sie stehen noch hier: Versuchen Sie es erneut.",
+  conflict:
+    "Ihr Profil wurde inzwischen an anderer Stelle geändert. Ihre Eingaben stehen noch hier: Prüfen Sie sie und speichern Sie erneut.",
+  check: "Einige Felder brauchen Ihre Aufmerksamkeit.",
+  signedOut:
+    "Sie sind abgemeldet, Ihre Änderungen sind also nicht gespeichert. Melden Sie sich in einem anderen Tab an und speichern Sie hier erneut.",
+  too_long: "Das ist zu lang.",
+  too_long_max: "Höchstens {max} Zeichen.",
+  invalid: "Das kann hier nicht verwendet werden.",
+  invalid_url: "Geben Sie eine vollständige Adresse ein, etwa https://example.com.",
+};
+
+export const R: Record<UiLocale, ProfileStrings> = { en, nl, fr, de };

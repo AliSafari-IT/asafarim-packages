@@ -21,6 +21,18 @@ import { TOKEN, hmac, randomToken, sameHex, sixDigitCode, tokenId } from "./cryp
 import { codeMessage, normalizeEmail } from "./email.ts";
 import { clearCookie, clientIp, json, readCookie, readJson, safeReturnPath, sameOrigin, setCookie } from "./http.ts";
 import { type PasskeyRow, type PurgeCounts, type SessionMethod, type SessionRow, createStore } from "./store.ts";
+import { type Profile, type PublicProfile, createProfiles } from "./profile.ts";
+export { postgresProfiles } from "./profile.ts";
+export type {
+  AvatarChoice,
+  Profile,
+  ProfileConfig,
+  ProfileField,
+  ProfileStore,
+  ProfileValue,
+  PublicProfile,
+  StoredProfile,
+} from "./profile.ts";
 export type { PurgeCounts } from "./store.ts";
 
 export { safeReturnPath } from "./paths.ts";
@@ -85,6 +97,10 @@ export interface AppAuth {
   purge(): Promise<PurgeCounts>;
   /** Ends every session of this user in this app (an admin action, or after an account change). */
   revokeUser(userId: string): Promise<number>;
+  /** This person's profile, empty when they never filled one in. Null when the app has no profiles. Server-side only. */
+  profile(userId: string): Promise<Profile | null>;
+  /** What this person lets others see, or null: no profiles, `allowPublic` off, or not made public. */
+  publicProfile(userId: string): Promise<PublicProfile | null>;
   readonly cookieNames: Readonly<{ session: string; pending: string; challenge: string }>;
   readonly basePath: string;
   /** True in `signIn: "passkey"` mode. */
@@ -101,6 +117,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function createAppAuth(config: AppAuthConfig): AppAuth {
   const c = resolveConfig(config);
   const store = createStore(c);
+  const profiles = c.profile ? createProfiles(c.profile, LOCALES, c.db) : null;
   // D3: the last successful check per session, used only while the database is unreachable.
   const lastGood = new Map<string, { row: SessionRow; checkedAt: number }>();
 
@@ -523,6 +540,25 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
     ]);
   }
 
+  // --- profiles
+
+  /** Whose profile it is comes from the session alone. Only listed fields can change. */
+  async function saveProfile(userId: string, body: Record<string, unknown>): Promise<Response> {
+    if (!profiles) return json(404, { error: "not_found" });
+    const { revision, changes } = body;
+    if (!Number.isSafeInteger(revision) || !changes || typeof changes !== "object" || Array.isArray(changes))
+      return json(400, { error: "invalid_request" });
+    const conflict = async () =>
+      json(409, { error: "profile_conflict", ...(await profiles.view(userId, await profiles.load(userId))) });
+    const now = await profiles.load(userId);
+    if (now.revision !== revision) return conflict();
+    const result = await profiles.apply(userId, now.profile, changes as Record<string, unknown>);
+    if (result.errors) return json(400, { error: "invalid_profile", fields: result.errors });
+    const saved = await profiles.write(userId, result.next, now.revision);
+    if (saved === null) return conflict();
+    return json(200, await profiles.view(userId, { profile: result.next, revision: saved }));
+  }
+
   // --- the router
 
   // Expired rows are removed at most once an hour, in the background of a request.
@@ -568,6 +604,11 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
             expiresAt: new Date(s.expiresAt).toISOString(),
           },
         });
+      }
+      if (method === "GET" && route === "/profile" && profiles) {
+        const s = await check(readCookie(request.headers.get("cookie"), c.cookies.session));
+        if (!s || s.method === "enrolment") return json(401, { error: "signed_out" });
+        return json(200, await profiles.view(s.userId, await profiles.load(s.userId)));
       }
       if (method === "GET" && route === "/passkeys") {
         const s = await check(readCookie(request.headers.get("cookie"), c.cookies.session));
@@ -625,6 +666,9 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
           lastGood.delete(s.id);
           return json(200, { ok: true }, [clearCookie(c.cookies.session, c.secure)]);
         }
+        case "/profile":
+          if (profiles) return await saveProfile(s.userId, body);
+          break;
         case "/passkey/register/options":
           if (!fresh) return json(403, { error: "fresh_required" });
           return await passkeyRegisterOptions(s);
@@ -686,6 +730,8 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
       return s ? asEnrolment(s) : null;
     },
     revokeUser: (userId) => store.revokeUserSessions(userId),
+    profile: async (userId) => (profiles ? (await profiles.load(userId)).profile : null),
+    publicProfile: async (userId) => (profiles ? profiles.publicView(userId) : null),
     purge: () => store.purge(c.auditRetentionMs),
     cookieNames: c.cookies,
     basePath: c.basePath,

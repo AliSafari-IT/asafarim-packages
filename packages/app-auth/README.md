@@ -88,16 +88,48 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
 | `RegisterPage`   | `/register`         | code, then the offer of a passkey (`offerPasskey={false}` to skip)        |
 | `SignInHelpPage` | `/help/sign-in`     | missing codes, failing and lost passkeys; `support` for your own contacts |
 | `AccountPage`    | `/account`          | initials, address, member since, how the person signs in                  |
+| `ProfilePage`    | `/account/profile`  | name, picture, preferences and the app's own fields (see Profiles)        |
 | `SecurityPage`   | `/account/security` | passkeys, this session, sign out here or everywhere                       |
 
 All take `appName`, `logo`, `aside`, `legal`, `footer`, `locale`, `theme` and the paths of the other pages (`signInHref`,
-`registerHref`, `helpHref`, `accountHref`, `securityHref`, `homeHref`). The pages only show data; guard the account pages
+`registerHref`, `helpHref`, `accountHref`, `securityHref`, `profileHref`, `homeHref`). The pages only show data; guard the account pages
 on the server with `currentUser`, as the
 [Next.js example](https://github.com/AliSafari-IT/asafarim-packages/tree/main/examples/next-account) does.
 
 The style sheet follows the page's `color-scheme` and font. Set `--app-auth-brand`, `--app-auth-brand-ink`,
 `--app-auth-accent`, `--app-auth-accent-ink`, `--app-auth-bg`, `--app-auth-ink`, `--app-auth-muted`, `--app-auth-line`,
 `--app-auth-field`, `--app-auth-error` and `--app-auth-radius` to fit your app; use `light-dark()` for both schemes.
+
+### Profiles
+
+Off by default. `profile: {}` switches on a display name, a language and a time zone; the app adds what it needs:
+
+```ts
+export const auth = createAppAuth({
+  // …as above
+  profile: {
+    // The pictures this person may choose. Uploads stay with the app: store the file, then list it here.
+    avatars: async (userId) => [{ ref: "fox", url: "/avatars/fox.svg", label: "Fox" }],
+    allowPublic: true,
+    fields: {
+      bio: { type: "longtext", label: { en: "About you", nl: "Over jou" }, max: 500, public: true },
+      website: { type: "url", label: "Website", public: true },
+      news: { type: "boolean", label: "E-mail me about new features", group: "preferences" },
+    },
+  },
+});
+
+const own = await auth.profile(user.id); // { displayName, locale, timeZone, avatar, public, fields }
+const seen = await auth.publicProfile(user.id); // only what the person lets others see, or null
+```
+
+`<ProfilePage />` (`/account/profile`) or `<ProfileForm />` shows it, and `useProfile()` is the same without a look. Pass
+`features={{ profile: true }}` to the other account pages for the link. Everything is optional for the person. Nothing in a
+profile may decide what somebody can do: they fill it in themselves. A name is text to show, so escape it as any other
+input; React does.
+
+`profile.store` keeps profiles somewhere else: `read`, `write` (only if the revision is still the expected one) and
+`remove`.
 
 ### Components
 
@@ -186,6 +218,8 @@ if it throws. So the app's audit trail never misses a factor change.
 | ------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | GET    | `/session`                                              | `{ user: { id, email, fresh, method, passkeyCheckedAt } \| null, enrolment? }`                                           |
 | GET    | `/account`                                              | the address, creation date, number of passkeys and this session                                                          |
+| GET    | `/profile`                                              | the profile, its revision and what the form needs; 404 or 405 without `profile`                                          |
+| POST   | `/profile`                                              | `{ revision, changes }`; 400 `invalid_profile` with `fields`, 409 `profile_conflict`                                     |
 | POST   | `/email/start`                                          | `{ email, intent: "signin" \| "register", locale? }` → 202 `{ expiresIn, resendAfter }`, always the same for any address |
 | POST   | `/email/verify`                                         | `{ code, returnTo? }` → session cookie                                                                                   |
 | POST   | `/passkey/login/options`, `/passkey/login/verify`       | passkey sign-in (discoverable credentials)                                                                               |
@@ -220,7 +254,7 @@ Every POST must be same-origin (`Origin` equal to `origin`, or `Sec-Fetch-Site: 
 ## Tables
 
 `migrate()` creates `app_auth_users`, `app_auth_codes`, `app_auth_sessions`, `app_auth_passkeys`,
-`app_auth_challenges`, `app_auth_limits`, `app_auth_audit` and `app_auth_migrations` in the app's database.
+`app_auth_challenges`, `app_auth_limits`, `app_auth_audit`, `app_auth_grants`, `app_auth_profiles` and `app_auth_migrations` in the app's database.
 
 Retention: once an hour (in the background of a request) and on `auth.purge()`, expired codes and challenges, ended
 sessions (a day after expiry or revocation), old limit windows and audit rows past `auditRetentionDays` (default 90)
