@@ -29,6 +29,7 @@ The tests create their own databases and drop them. Without `TEST_DATABASE_URL` 
 that is an error. `pnpm build && pnpm check:pack` checks the files that a user would get.
 
 [examples/next-account](examples/next-account) is a Next.js app with sign-in pages and an account area.
+[examples/next-access](examples/next-access) adds approval, roles and quotas.
 
 ## Release a package
 

@@ -12,6 +12,7 @@ export type {
   Reservation,
   ReserveOptions,
   TrustedUser,
+  UsageDetail,
   Who,
 } from "./guard.ts";
 export { createAccessHandler } from "./handler.ts";

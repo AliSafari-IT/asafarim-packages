@@ -5,7 +5,7 @@
  *   const admin = createAccessAdmin({ guard, policy, activation, quota, manage: "access.manage" });
  *   await admin.setStatus(request, { userId, to: "approved" });
  */
-import type { Guard } from "./guard.ts";
+import { type Guard, type UsageDetail, usageOf } from "./guard.ts";
 import { AccessConfigError, type ActivationStatus, type Policy } from "./policy.ts";
 import {
   APP_SUBJECT,
@@ -40,6 +40,8 @@ export interface AccessAdmin<Q extends string = string> {
     request: Request,
     input: { userId: string; to: ActivationStatus; reason?: string; expected?: ActivationStatus },
   ): Promise<StatusResult>;
+  /** What one person used of their own quotas, with the limits that hold for them. */
+  usage(request: Request, userId: string): Promise<UsageDetail[]>;
   /** A limit for one person, or for the whole app (`userId: null`). `limit: null` goes back to the policy. */
   setLimit(request: Request, input: { userId: string | null; quota: Q; limit: number | null }): Promise<void>;
 }
@@ -86,6 +88,10 @@ export function createAccessAdmin<A extends string, Q extends string>(o: AccessA
         }
       }
       return result;
+    },
+    async usage(request, userId) {
+      await administrator(request);
+      return usageOf(o.policy, o.quota, userId, now());
     },
     async setLimit(request, { userId, quota, limit }) {
       const actorId = await administrator(request);
