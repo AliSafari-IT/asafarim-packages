@@ -43,3 +43,7 @@ export const AndroidIcon = () =>
       <path d="M8.5 14h.01M15.5 14h.01" strokeWidth="2.25" />
     </>,
   );
+
+/** Favorites. */
+export const StarIcon = () =>
+  icon(<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8Z" />);

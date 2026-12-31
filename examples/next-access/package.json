@@ -15,6 +15,7 @@
   "dependencies": {
     "@asafarim/access-control": "workspace:*",
     "@asafarim/app-auth": "workspace:*",
+    "@asafarim/app-dock": "workspace:*",
     "next": "16.4.6",
     "pg": "^8.23.1",
     "react": "^19.3.1",

@@ -5,7 +5,17 @@
 body {
   margin: 0;
 }
+.with-dock {
+  display: flex;
+}
+@media (max-width: 45rem) {
+  .with-dock .app-dock {
+    display: none;
+  }
+}
 .shell {
+  flex: 1;
+  min-width: 0;
   max-width: 60rem;
   margin: 0 auto;
   padding: 1rem;

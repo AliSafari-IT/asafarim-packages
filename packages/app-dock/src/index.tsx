@@ -14,7 +14,11 @@ import {
   useState,
 } from "react";
 
-export { AndroidIcon, GlobeIcon, NetworkIcon } from "./icons.tsx";
+import { StarIcon } from "./icons.tsx";
+
+export { arrangeDock } from "./arrange.ts";
+export type { Arrangement } from "./arrange.ts";
+export { AndroidIcon, GlobeIcon, NetworkIcon, StarIcon } from "./icons.tsx";
 
 export interface DockApp {
   /** Unique in the dock. */
@@ -44,6 +48,14 @@ export interface AppDockProps {
   skipLabel?: string;
   /** The app the visitor is in now. */
   currentId?: string;
+  /** `compact`: smaller logos. `expanded`: the names beside the logos. Default `normal`. */
+  layout?: "compact" | "normal" | "expanded";
+  /** Ids of the favorites, for the stars. `arrangeDock` puts these apps in front. */
+  favorites?: readonly string[];
+  /** Shows a star beside each app in the `expanded` layout. Keep the new list, and pass it back in `favorites`. */
+  onFavoritesChange?: (favorites: string[]) => void;
+  /** Name of a star button. `{name}` is the app. Whether it is on is announced by itself. */
+  favoriteLabel?: string;
   className?: string;
 }
 
@@ -68,7 +80,18 @@ function Chevron({ up }: { up?: boolean }) {
 
 const picture = (icon: ReactNode) => (typeof icon === "string" ? <img src={icon} alt="" draggable={false} /> : icon);
 
-export function AppDock({ groups, label = "Apps", skipLabel = "Skip the apps", currentId, className }: AppDockProps) {
+export function AppDock({
+  groups,
+  label = "Apps",
+  skipLabel = "Skip the apps",
+  currentId,
+  layout = "normal",
+  favorites = [],
+  onFavoritesChange,
+  favoriteLabel = "Favorite: {name}",
+  className,
+}: AppDockProps) {
+  const expanded = layout === "expanded";
   const uid = useId();
   const nav = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -95,6 +118,22 @@ export function AppDock({ groups, label = "Apps", skipLabel = "Skip the apps", c
     return () => observer.disconnect();
   }, [measure, groups]);
 
+  // A new favorite moves to another category, which makes its star a new element: keep the focus on it.
+  const starred = useRef<string | null>(null);
+  useEffect(() => {
+    const id = starred.current;
+    starred.current = null;
+    const dock = nav.current;
+    if (id === null || !dock || dock.contains(document.activeElement)) return;
+    const stars = dock.querySelectorAll<HTMLElement>("[data-dock-star]");
+    [...stars].find((star) => star.dataset.dockStar === id)?.focus();
+  }, [groups]);
+
+  const toggle = (id: string) => {
+    starred.current = id;
+    onFavoritesChange!(favorites.includes(id) ? favorites.filter((f) => f !== id) : [...favorites, id]);
+  };
+
   const open = tip !== null;
   useEffect(() => {
     if (!open) return;
@@ -115,6 +154,7 @@ export function AppDock({ groups, label = "Apps", skipLabel = "Skip the apps", c
 
   /** The tooltip hangs on the nav, not in the scrolling list, which would cut it off. */
   const showTip = (item: HTMLElement) => {
+    if (expanded) return; // the name is there already
     const box = item.getBoundingClientRect();
     const view = scroller.current!.getBoundingClientRect();
     const middle = box.top + box.height / 2;
@@ -178,6 +218,7 @@ export function AppDock({ groups, label = "Apps", skipLabel = "Skip the apps", c
       ref={nav}
       className={className ? `app-dock ${className}` : "app-dock"}
       aria-label={label}
+      data-layout={layout}
       onPointerOver={(event) => {
         if (event.pointerType === "touch") return;
         const target = event.target as Element;
@@ -203,19 +244,28 @@ export function AppDock({ groups, label = "Apps", skipLabel = "Skip the apps", c
           {shown.map((group) => (
             <div key={group.id} className="app-dock__group">
               {/* A button, so that a finger and the keyboard can ask for the name too. */}
-              <button
-                type="button"
-                id={`${uid}${group.id}`}
-                className="app-dock__category"
-                aria-label={group.label}
-                data-dock-tip={`group ${group.id}`}
-                onClick={(event) => showTip(event.currentTarget)}
-                onFocus={showTipOnFocus}
-              >
-                <span className="app-dock__category-icon" aria-hidden="true">
-                  {picture(group.icon)}
+              {expanded ? (
+                <span id={`${uid}${group.id}`} className="app-dock__category">
+                  <span className="app-dock__category-icon" aria-hidden="true">
+                    {picture(group.icon)}
+                  </span>
+                  {group.label}
                 </span>
-              </button>
+              ) : (
+                <button
+                  type="button"
+                  id={`${uid}${group.id}`}
+                  className="app-dock__category"
+                  aria-label={group.label}
+                  data-dock-tip={`group ${group.id}`}
+                  onClick={(event) => showTip(event.currentTarget)}
+                  onFocus={showTipOnFocus}
+                >
+                  <span className="app-dock__category-icon" aria-hidden="true">
+                    {picture(group.icon)}
+                  </span>
+                </button>
+              )}
               <ul className="app-dock__list" aria-labelledby={`${uid}${group.id}`}>
                 {group.apps.map((app) => (
                   <li key={app.id}>
@@ -232,7 +282,20 @@ export function AppDock({ groups, label = "Apps", skipLabel = "Skip the apps", c
                       <span className="app-dock__icon" aria-hidden="true">
                         {picture(app.icon)}
                       </span>
+                      {expanded && <span className="app-dock__name">{app.name}</span>}
                     </a>
+                    {expanded && onFavoritesChange && (
+                      <button
+                        type="button"
+                        className="app-dock__star"
+                        aria-label={favoriteLabel.replace("{name}", () => app.name)}
+                        aria-pressed={favorites.includes(app.id)}
+                        data-dock-star={app.id}
+                        onClick={() => toggle(app.id)}
+                      >
+                        <StarIcon />
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -242,7 +305,7 @@ export function AppDock({ groups, label = "Apps", skipLabel = "Skip the apps", c
       </div>
       {more.up ? chevron(-1) : null}
       {more.down ? chevron(1) : null}
-      {tip ? (
+      {tip && !expanded ? (
         // The link or button already carries the name, so the tooltip is only for the eye.
         <div className="app-dock__tip" aria-hidden="true" style={{ top: tip.top, left: tip.left }}>
           <span>{tip.name}</span>

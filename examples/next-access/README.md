@@ -9,6 +9,7 @@ administrator approves, and then the person can run three reports a day.
 | [lib/access.ts](lib/access.ts)                       | The rules, and how an account of app-auth becomes a person here      |
 | [app/api/reports/route.ts](app/api/reports/route.ts) | The action: the guard checks and counts it, whatever the page showed |
 | [components/shell.tsx](components/shell.tsx)         | A menu without the links that this person cannot open                |
+| [components/dock.tsx](components/dock.tsx)           | The same for the shortcuts of `@asafarim/app-dock`                   |
 | [app/access/page.tsx](app/access/page.tsx)           | `AccessDashboard`: status, actions and usage                         |
 | [app/admin/page.tsx](app/admin/page.tsx)             | `ManageAccess`, behind a check on the server                         |
 | [test/states.test.ts](test/states.test.ts)           | Every state, called directly without a page                          |
