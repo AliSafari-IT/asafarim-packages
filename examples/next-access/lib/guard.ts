@@ -14,12 +14,14 @@ async function currentRequest() {
 }
 
 export async function requireUser(path: string) {
-  const userId = await getAccess().guard.identify(await currentRequest());
+  const request = await currentRequest(); // first, so that a build never opens the database
+  const userId = await getAccess().guard.identify(request);
   if (!userId) redirect(`/login?returnTo=${encodeURIComponent(path)}`);
 }
 
 /** May this person open the page? The menu hides the link, but anybody can type the address. */
 export async function allowed(path: string, action: Action) {
   await requireUser(path);
-  return (await getAccess().guard.check(await currentRequest(), action)).allowed;
+  const request = await currentRequest();
+  return (await getAccess().guard.check(request, action)).allowed;
 }
