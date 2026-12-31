@@ -1,0 +1,21 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+body {
+  margin: 0;
+}
+.shell {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+.shell nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin-bottom: 1.5rem;
+}
+.shell nav a {
+  padding-block: 0.625rem;
+}

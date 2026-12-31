@@ -387,8 +387,8 @@ describe.skipIf(!ADMIN_URL)("access control on PostgreSQL", () => {
       expect(await reasonOf(as("bob"), "report.read")).toBe("allowed");
       const history = (await (await get("admin", "/admin/history?userId=bob")).json()) as { history: unknown[] };
       expect(history.history).toMatchObject([
-        { from: "none", to: "pending", actorId: "bob" },
-        { from: "pending", to: "approved", actorId: "admin" },
+        { from: "none", to: "pending", actorId: "bob", actorName: "bob@mail.example" },
+        { from: "pending", to: "approved", actorId: "admin", actorName: "admin@mail.example" },
       ]);
     });
 
@@ -396,6 +396,7 @@ describe.skipIf(!ADMIN_URL)("access control on PostgreSQL", () => {
       const calls = (id: string | null) => [
         get(id, "/admin/people"),
         get(id, "/admin/history?userId=ann"),
+        get(id, "/admin/usage?userId=ann"),
         post(id, "/admin/status", { userId: "ann", to: "suspended" }),
         post(id, "/admin/limit", { userId: "ann", quota: "runs", limit: 9 }),
       ];
@@ -456,6 +457,32 @@ describe.skipIf(!ADMIN_URL)("access control on PostgreSQL", () => {
       expect(await Promise.all([limit(null, "runs", 1), limit("ann", "money", 1), limit("ann", "runs", -1)])).toEqual([
         400, 400, 400,
       ]);
+    });
+
+    it("shows a person only their own use, and never that of the whole app", async () => {
+      await guard.run(as("ann"), "report.run", async () => 1);
+      const own = (await (await get("ann", "/usage")).json()) as { quotas: { name: string }[] };
+      expect(own.quotas).toEqual([
+        { name: "runs", period: "day", used: 1, limit: 3, resetsAt: "2031-05-21T00:00:00.000Z" },
+        { name: "active", period: "active", used: 0, limit: 1 },
+        { name: "bytes", period: "total", used: 0, limit: 100 },
+      ]);
+      expect((await get("ann", "/usage?userId=bob")).status).toBe(200);
+      expect(await guard.usage(as("bob"))).toContainEqual(expect.objectContaining({ name: "runs", used: 0 }));
+      expect((await get(null, "/usage")).status).toBe(401);
+      expect(await guard.usage(as(null))).toEqual([]);
+
+      await post("admin", "/admin/limit", { userId: "ann", quota: "runs", limit: 9 });
+      expect(await (await get("admin", "/admin/usage?userId=ann")).json()).toMatchObject({
+        quotas: [{ name: "runs", used: 1, limit: 9 }, {}, {}],
+      });
+      expect((await get("admin", "/admin/usage")).status).toBe(400);
+    });
+
+    it("does not ask the app for the name of the system", async () => {
+      expect(await (await get("admin", "/admin/history?userId=ann")).json()).toMatchObject({
+        history: [{ actorId: "system", actorName: null }],
+      });
     });
 
     it("must be guarded by an action with a permission", () => {

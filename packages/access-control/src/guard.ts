@@ -7,6 +7,7 @@ import {
   type DenialReason,
   type Facts,
   type Policy,
+  type QuotaRule,
   decide,
 } from "./policy.ts";
 import {
@@ -110,6 +111,16 @@ export interface Reservation<Q extends string = string> {
   release(): Promise<boolean>;
 }
 
+/** How much a person used of one quota of their own. */
+export interface UsageDetail {
+  name: string;
+  period: QuotaRule["period"];
+  used: number;
+  limit: number;
+  /** When a new period starts. Not for `total` and `active`. */
+  resetsAt?: Date;
+}
+
 export interface Overview {
   userId: string | null;
   status: ActivationStatus;
@@ -146,6 +157,11 @@ export interface Guard<A extends string = string, Q extends string = string> {
   identify(who: Who): Promise<string | null>;
   /** Every action for one person, so a page can show what is open. Not a permission by itself. */
   overview(who: Who): Promise<Overview>;
+  /**
+   * What this person used of their own quotas; an empty list when nobody is signed in. Quotas of the whole app are left
+   * out: how much others use is nobody else's business. Throws when it cannot be read.
+   */
+  usage(who: Who): Promise<UsageDetail[]>;
 }
 
 export function createGuard<A extends string, Q extends string>(o: GuardOptions<A, Q>): Guard<A, Q> {
@@ -342,7 +358,37 @@ export function createGuard<A extends string, Q extends string>(o: GuardOptions<
       );
       return { userId, status, actions: Object.fromEntries(entries) };
     },
+    async usage(who) {
+      const userId = await identify(who);
+      return userId ? usageOf(policy, o.quota, userId, now()) : [];
+    },
   };
+}
+
+/** The quotas per person of a policy, with what one person used. */
+export async function usageOf(
+  policy: Policy,
+  store: QuotaStore | undefined,
+  userId: string,
+  now: Date,
+): Promise<UsageDetail[]> {
+  const claims: QuotaClaim[] = [...policy.quotas]
+    .filter(([, rule]) => rule.per === "user")
+    .map(([quota, rule]) => ({ quota, rule, subject: userSubject(userId), amount: 0 }));
+  if (!store || claims.length === 0) return [];
+  const counts = new Map((await store.usage(claims, now)).map((u) => [u.quota, u]));
+  return claims.map(({ quota, rule }) => {
+    const count = counts.get(quota);
+    if (!count) throw new Error(`the store did not answer for the quota "${quota}"`);
+    const period = periodOf(rule, now);
+    return {
+      name: quota,
+      period: rule.period,
+      used: count.used,
+      limit: count.limit,
+      ...(period ? { resetsAt: period.to } : {}),
+    };
+  });
 }
 
 function wholeAmount(quota: string, amount: number): number {

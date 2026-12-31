@@ -23,8 +23,8 @@ export interface AccessHandlerOptions<A extends string, Q extends string> {
 }
 
 /**
- * The routes behind the React components. `GET me`, `POST request`, and for administrators `GET admin/people`,
- * `GET admin/history`, `POST admin/status` and `POST admin/limit`.
+ * The routes behind the React components. `GET me`, `GET usage`, `POST request`, and for administrators
+ * `GET admin/people`, `GET admin/history`, `GET admin/usage`, `POST admin/status` and `POST admin/limit`.
  */
 export function createAccessHandler<A extends string, Q extends string>(
   o: AccessHandlerOptions<A, Q>,
@@ -39,9 +39,14 @@ export function createAccessHandler<A extends string, Q extends string>(
   const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200;
   const invalid = () => json(400, { error: "invalid_request" });
 
+  async function namesOf(ids: string[]) {
+    const names = (ids.length > 0 && (await o.describeUsers?.([...new Set(ids)]))) || {};
+    return (id: string) => (Object.hasOwn(names, id) ? names[id]! : null);
+  }
+
   async function described<T extends { userId: string }>(rows: T[]) {
-    const names = (rows.length > 0 && (await o.describeUsers?.([...new Set(rows.map((r) => r.userId))]))) || {};
-    return rows.map((r) => ({ ...r, name: Object.hasOwn(names, r.userId) ? names[r.userId] : null }));
+    const names = await namesOf(rows.map((r) => r.userId));
+    return rows.map((r) => ({ ...r, name: names(r.userId) }));
   }
 
   async function get(route: string, request: Request, query: URLSearchParams): Promise<Response> {
@@ -53,6 +58,10 @@ export function createAccessHandler<A extends string, Q extends string>(
       ]);
       return json(200, { signedIn: userId !== null, status, actions: Object.fromEntries(open) });
     }
+    if (route === "/usage") {
+      if (!(await o.guard.identify(request))) return json(401, { error: "access_denied", reason: "anonymous" });
+      return json(200, { quotas: await o.guard.usage(request) });
+    }
     if (route === "/admin/people" && o.admin) {
       const status = query.get("status") ?? undefined;
       const offset = Number(query.get("offset") ?? 0);
@@ -63,7 +72,15 @@ export function createAccessHandler<A extends string, Q extends string>(
     if (route === "/admin/history" && o.admin) {
       const userId = query.get("userId");
       if (!isId(userId)) return invalid();
-      return json(200, { history: await o.admin.history(request, userId) });
+      const history = await o.admin.history(request, userId);
+      // `system` and `erased` are no accounts, so the app is not asked for their names.
+      const names = await namesOf(history.map((h) => h.actorId).filter((id) => id !== "system" && id !== "erased"));
+      return json(200, { history: history.map((h) => ({ ...h, actorName: names(h.actorId) })) });
+    }
+    if (route === "/admin/usage" && o.admin) {
+      const userId = query.get("userId");
+      if (!isId(userId)) return invalid();
+      return json(200, { quotas: await o.admin.usage(request, userId) });
     }
     return json(404, { error: "not_found" });
   }

@@ -5,6 +5,17 @@ quotas keep the cost in hand. Everything lives in the app's own PostgreSQL. Noth
 
 It does not sign people in. Give it a function that returns the signed-in account; any sign-in works.
 
+## Do you need it?
+
+- **Only roles** ("editors may publish"): a table with a role per account is enough. If you sign people in with
+  `@asafarim/app-auth`, its `./grants` does that.
+- **Approval**: new people have to ask, and somebody decides, suspends and withdraws, with a history. Use this package.
+- **Quotas**: actions cost money or space, and parallel requests must not go over a limit. Use this package.
+
+The two go together: roles from grants through `rolesOf`, approval and quotas from here.
+[examples/next-access](https://github.com/AliSafari-IT/asafarim-packages/tree/main/examples/next-access) is a complete
+Next.js app with both, and with a test of every state.
+
 ## Install
 
 ```bash
@@ -122,8 +133,27 @@ import { AccessProvider, ManageAccess, ProtectedAction } from "@asafarim/access-
 </AccessProvider>;
 ```
 
-`ProtectedAction` shows the reason and, where it helps, a form to ask for access. `<ManageAccess />` is the list for
-administrators. All texts can be replaced with `labels`. **These components only decide what a page shows. The server has
+| Component             | What it shows                                                                                      |
+| --------------------- | -------------------------------------------------------------------------------------------------- |
+| `<ProtectedAction />` | Its children, or the reason why not and, where it helps, a form to ask for access                  |
+| `<RequestAccess />`   | Only that form                                                                                     |
+| `<AccessDashboard />` | For the person: the status of the request, which actions are open, and the use of their own quotas |
+| `<ManageAccess />`    | For administrators: the list, the steps, and the history and limits of one person                  |
+
+```tsx
+const quotas = {
+  runs: { label: "Reports" },
+  storage: { label: "Storage", format: (bytes) => `${Math.round(bytes / 1e6)} MB` },
+};
+<AccessDashboard actions={{ "report.run": "Run a report" }} quotas={quotas} />
+<ManageAccess quotas={quotas} />
+```
+
+A menu can leave out what is closed: `links.filter((link) => !link.action || access.action(link.action).allowed)`, with
+`access` from `useAccess()`. Call `access.refresh()` after an action that used a quota.
+
+`import "@asafarim/access-control/styles.css"` is an optional look, with `--access-accent`, `--access-line`,
+`--access-radius` and the other variables at its top. All texts can be replaced with `labels`. **These components only decide what a page shows. The server has
 to check every action with the guard.**
 
 ## An app that already has people and data
