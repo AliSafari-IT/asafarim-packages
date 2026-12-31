@@ -27,6 +27,16 @@ export interface SessionRow {
   disabled: boolean;
 }
 
+export interface ActiveSession {
+  /** The hash of the token. Never leaves the server; `handle` does. */
+  id: string;
+  handle: string;
+  method: SessionMethod;
+  createdAt: number;
+  lastSeenAt: number;
+  expiresAt: number;
+}
+
 export interface PasskeyRow {
   id: string;
   userId: string;
@@ -247,12 +257,53 @@ export function createStore(c: ResolvedConfig) {
       ]);
     },
 
-    async revokeUserSessions(userId: string): Promise<number> {
-      const r = await db.query(
-        "UPDATE app_auth_sessions SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL",
-        [userId, iso(c.now())],
+    /** Ends the user's sessions, or all but `except`. Returns the ids of those it ended. */
+    async revokeUserSessions(userId: string, except: string | null = null): Promise<string[]> {
+      const { rows } = await db.query<{ id: string }>(
+        `UPDATE app_auth_sessions SET revoked_at = $2
+          WHERE user_id = $1 AND revoked_at IS NULL AND id IS DISTINCT FROM $3 RETURNING id`,
+        [userId, iso(c.now()), except],
       );
-      return r.rowCount ?? 0;
+      return rows.map((r) => r.id);
+    },
+
+    /** The user's sessions that still open the app, the most recently used first. */
+    async activeSessions(userId: string): Promise<ActiveSession[]> {
+      const now = c.now();
+      const { rows } = await db.query<Record<string, unknown>>(
+        `SELECT id, handle, method, created_at, last_seen_at, expires_at FROM app_auth_sessions
+          WHERE user_id = $1 AND revoked_at IS NULL AND method <> 'enrolment' AND expires_at > $2 AND last_seen_at >= $3
+          ORDER BY last_seen_at DESC, created_at DESC LIMIT 100`,
+        [userId, iso(now), iso(now - c.idleMs)],
+      );
+      return rows.map((r) => ({
+        id: String(r.id),
+        handle: String(r.handle),
+        method: r.method as SessionMethod,
+        createdAt: ts(r.created_at),
+        lastSeenAt: ts(r.last_seen_at),
+        expiresAt: ts(r.expires_at),
+      }));
+    },
+
+    /** Ends one session of this user, by its handle. Its id, or null when the user has no such open session. */
+    async revokeByHandle(userId: string, handle: string): Promise<string | null> {
+      const { rows } = await db.query<{ id: string }>(
+        `UPDATE app_auth_sessions SET revoked_at = $3
+          WHERE user_id = $1 AND handle = $2 AND revoked_at IS NULL RETURNING id`,
+        [userId, handle, iso(c.now())],
+      );
+      return rows[0]?.id ?? null;
+    },
+
+    /** The newest audit rows about this user with one of these events. */
+    async activity(userId: string, events: readonly string[], limit: number) {
+      const { rows } = await db.query<{ at: unknown; event: string; outcome: string }>(
+        `SELECT at, event, outcome FROM app_auth_audit WHERE user_id = $1 AND event = ANY($2::text[])
+          ORDER BY at DESC, id DESC LIMIT $3`,
+        [userId, events, limit],
+      );
+      return rows.map((r) => ({ at: ts(r.at), event: r.event, outcome: r.outcome }));
     },
 
     // --- passkeys

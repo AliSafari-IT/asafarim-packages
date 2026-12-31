@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 
 import { ApiError, get } from "./client.ts";
 import { safeReturnPath } from "./paths.ts";
+import type { UiLocale } from "./strings.ts";
 
 export const go = (_user: unknown, returnTo: string) => {
   window.location.assign(safeReturnPath(returnTo));
@@ -69,3 +70,6 @@ export function useResource<R>(basePath: string, route: string, parse: (body: Re
 
   return { data, state, load, signedOut };
 }
+
+export const moment = (locale: UiLocale, iso: string) =>
+  new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short" }).format(new Date(iso));

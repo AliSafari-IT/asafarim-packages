@@ -148,6 +148,16 @@ CREATE TABLE app_auth_profiles (
 );
 `,
   },
+  {
+    version: 5,
+    name: "a public handle per session, activity by user (0.10.0)",
+    sql: `
+-- What a person's own session list calls a session. The id is the hash of its token and never leaves the server.
+ALTER TABLE app_auth_sessions ADD COLUMN handle uuid NOT NULL DEFAULT gen_random_uuid();
+CREATE UNIQUE INDEX app_auth_sessions_handle ON app_auth_sessions (handle);
+CREATE INDEX app_auth_audit_user ON app_auth_audit (user_id, at DESC) WHERE user_id IS NOT NULL;
+`,
+  },
 ];
 
 /** Applies the missing migrations. Returns the versions it applied (empty when up to date). */

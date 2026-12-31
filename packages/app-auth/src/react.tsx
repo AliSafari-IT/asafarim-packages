@@ -8,6 +8,7 @@
  *   <Register offerPasskey />     e-mail code; then, if asked, offers a passkey
  *   <Passkeys />                  list, add, rename, remove (on an account page)
  *   <ProfileForm />               name, picture, language, time zone and the app's own fields; `useProfile` for your own
+ *   <Sessions />, <Activity />    where the person is signed in, and what happened lately
  *   <SignOut everywhere={false} />
  *   await confirmPasskey()        step-up: re-check a passkey before a sensitive action
  */
@@ -23,6 +24,8 @@ export { confirmPasskey } from "./client.ts";
 export { Avatar, ProfileForm, initials, useProfile } from "./profile-form.tsx";
 export type { ProfileData, ProfileFormField, SaveState, UseProfile } from "./profile-form.tsx";
 export { safeReturnPath } from "./paths.ts";
+export { Activity, Sessions } from "./security.tsx";
+export type { SessionItem } from "./security.tsx";
 export type { UiLocale } from "./strings.ts";
 
 export interface AuthUiProps {

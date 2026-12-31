@@ -198,7 +198,8 @@
 }
 .app-auth-signout,
 .app-auth-retry,
-.app-auth-passkeys > .app-auth-button {
+.app-auth-passkeys > .app-auth-button,
+.app-auth-sessions > .app-auth-button {
   justify-self: start;
   align-self: start;
 }
@@ -246,6 +247,12 @@
 .app-auth-item-name {
   flex: 1 1 6rem;
   font-weight: 600;
+}
+.app-auth-item-detail {
+  display: block;
+  color: var(--_muted);
+  font-size: 0.9375rem;
+  font-weight: 400;
 }
 .app-auth-item form {
   display: flex;
@@ -381,7 +388,8 @@ textarea.app-auth-input {
   margin: 0;
   padding-inline-start: 1.25rem;
 }
-.app-auth-session {
+.app-auth-sessions,
+.app-auth-activity {
   margin-top: 1.5rem;
 }
 
