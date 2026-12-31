@@ -62,7 +62,7 @@ describe.skipIf(!ADMIN)("app-auth flows (PostgreSQL)", () => {
     pool = new pg.Pool({ connectionString: url.toString(), max: 4 });
     // DROP DATABASE … WITH (FORCE) in afterAll terminates idle clients (57P01); that is expected, not a test error.
     pool.on("error", () => undefined);
-    expect(await migrate(pool)).toEqual([1, 2, 3]);
+    expect(await migrate(pool)).toEqual([1, 2, 3, 4]);
     expect(await migrate(pool)).toEqual([]); // idempotent
   });
 
@@ -163,6 +163,135 @@ describe.skipIf(!ADMIN)("app-auth flows (PostgreSQL)", () => {
         passkeyOnly: false,
         session: { method: "code", signedInAt: at },
       },
+    });
+  });
+
+  describe("profiles", () => {
+    const profile = {
+      allowPublic: true,
+      avatars: (id: string) => [{ ref: `own-${id}`, url: "/a.svg", label: "A fox" }],
+      fields: {
+        bio: { type: "longtext", label: "About you", public: true, max: 20 },
+        site: { type: "url", label: "Website", public: true },
+        job: { type: "text", label: "Job" },
+        news: { type: "boolean", label: "News", group: "preferences" },
+        look: { type: "choice", label: "Look", options: [{ value: "dark", label: "Dark" }] },
+      },
+    } as const;
+
+    it("is off by default", async () => {
+      const auth = make();
+      const { b, r } = await registerAndSignIn(auth);
+      expect((await b.get("/profile")).status).not.toBe(200);
+      expect((await b.post("/profile", { revision: 0, changes: {} })).status).toBe(404);
+      expect(await auth.profile((r.body.user as { id: string }).id)).toBeNull();
+    });
+
+    it("starts empty, saves, clears and keeps the owner's data to the owner", async () => {
+      const auth = make({ profile });
+      const { b, r } = await registerAndSignIn(auth);
+      const id = (r.body.user as { id: string }).id;
+      const { b: other } = await registerAndSignIn(auth, "other@example.com");
+      expect((await b.get("/profile")).body).toMatchObject({
+        revision: 0,
+        profile: { displayName: null, public: false, fields: { bio: null, news: null } },
+        form: { locales: ["en", "nl", "fr", "de"], avatars: [{ ref: `own-${id}` }] },
+      });
+      const changes = {
+        displayName: "  Ada  Lovelace ",
+        locale: "nl",
+        timeZone: "Europe/Brussels",
+        avatar: `own-${id}`,
+        bio: "one\r\ntwo",
+        site: "https://example.com",
+        job: "Analyst",
+        news: true,
+        look: "dark",
+      };
+      const saved = await b.post("/profile", { revision: 0, changes });
+      expect(saved).toMatchObject({ status: 200, body: { revision: 1 } });
+      const own = await auth.profile(id);
+      expect(own).toMatchObject({ displayName: "Ada  Lovelace", locale: "nl", timeZone: "Europe/Brussels" });
+      expect(own!.fields).toEqual({
+        bio: "one\ntwo",
+        site: "https://example.com/",
+        job: "Analyst",
+        news: true,
+        look: "dark",
+      });
+      expect((await other.get("/profile")).body).toMatchObject({ revision: 0, profile: { displayName: null } });
+
+      // visible to others only once the person says so, and then only the public fields
+      expect(await auth.publicProfile(id)).toBeNull();
+      await b.post("/profile", { revision: 1, changes: { public: true, displayName: "" } });
+      expect(await auth.publicProfile(id)).toEqual({
+        displayName: null,
+        avatarUrl: "/a.svg",
+        fields: { bio: "one\ntwo", site: "https://example.com/" },
+      });
+      await pool.query("DELETE FROM app_auth_users WHERE id = $1", [id]);
+      expect((await pool.query("SELECT 1 FROM app_auth_profiles WHERE user_id = $1", [id])).rowCount).toBe(0);
+    });
+
+    it.each([
+      [{ displayName: "x".repeat(81) }, { displayName: "too_long" }],
+      [{ displayName: "a\u202eb" }, { displayName: "invalid" }],
+      [
+        { displayName: 5, bio: "x".repeat(21) },
+        { displayName: "invalid", bio: "too_long" },
+      ],
+      [
+        { locale: "xx", timeZone: "Mars/Base" },
+        { locale: "invalid", timeZone: "invalid" },
+      ],
+      [{ timeZone: "+02:00" }, { timeZone: "invalid" }],
+      [{ avatar: "own-somebody-else" }, { avatar: "invalid" }],
+      [
+        { site: "javascript:alert(1)", look: "pink", news: "yes" },
+        { site: "invalid", look: "invalid", news: "invalid" },
+      ],
+      [
+        { displayName: "ok", email: "x@example.com", id: "1", role: "admin", fields: {}, constructor: 1 },
+        {
+          email: "not_allowed",
+          id: "not_allowed",
+          role: "not_allowed",
+          fields: "not_allowed",
+          constructor: "not_allowed",
+        },
+      ],
+    ])("refuses %j and saves nothing", async (changes, fields) => {
+      const auth = make({ profile });
+      const { b } = await registerAndSignIn(auth);
+      expect(await b.post("/profile", { revision: 0, changes })).toMatchObject({
+        status: 400,
+        body: { error: "invalid_profile", fields },
+      });
+      expect((await b.get("/profile")).body.revision).toBe(0);
+    });
+
+    it("does not overwrite a change made in another tab", async () => {
+      const auth = make({ profile });
+      const { b } = await registerAndSignIn(auth);
+      const save = (revision: number, displayName: string) =>
+        b.post("/profile", { revision, changes: { displayName } });
+      const both = await Promise.all([save(0, "One"), save(0, "Two")]);
+      expect(both.map((x) => x.status).sort()).toEqual([200, 409]);
+      const late = both.find((x) => x.status === 409)!;
+      expect(late.body).toMatchObject({ error: "profile_conflict", revision: 1 });
+      expect((await save(1, "Three")).status).toBe(200);
+      expect((await save(1, "Four")).status).toBe(409);
+    });
+
+    it("is closed to strangers, other origins and enrolment sessions", async () => {
+      const auth = make({ profile, signIn: "passkey" });
+      expect((await browser(auth).get("/profile")).status).toBe(401);
+      expect((await browser(auth).post("/profile", { revision: 0, changes: {} })).status).toBe(401);
+      const { b } = await registerAndSignIn(auth);
+      expect((await b.get("/profile")).status).toBe(401);
+      expect((await b.post("/profile", { revision: 0, changes: {} })).body.error).toBe("enrolment_only");
+      const evil = await b.call("POST", "/profile", { revision: 0, changes: {} }, { origin: "https://evil.example" });
+      expect(evil.status).toBe(403);
     });
   });
 

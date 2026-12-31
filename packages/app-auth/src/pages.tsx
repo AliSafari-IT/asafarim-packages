@@ -7,6 +7,7 @@
  *   <RegisterPage appName="Example App" />                /register
  *   <SignInHelpPage appName="Example App" />              /help/sign-in
  *   <AccountPage appName="Example App" />                 /account
+ *   <ProfilePage appName="Example App" />                 /account/profile
  *   <SecurityPage appName="Example App" />                /account/security
  *
  * They only show what the app's own routes answer. A page that must not be seen signed out is still guarded on the
@@ -15,9 +16,13 @@
 import type { ReactNode } from "react";
 
 import { P } from "./page-strings.ts";
+import { Avatar, ProfileForm, useProfile } from "./profile-form.tsx";
+import { R } from "./profile-strings.ts";
 import { type AuthUiProps, Passkeys, Register, SignIn, SignOut } from "./react.tsx";
 import { T, type UiLocale } from "./strings.ts";
 import { Message, here, useResource, withReturn } from "./ui.tsx";
+
+export { Avatar, initials } from "./profile-form.tsx";
 
 /** What every page takes. Every link is a path in the app. */
 export interface PageProps {
@@ -40,6 +45,12 @@ export interface PageProps {
   helpHref?: string | null;
   accountHref?: string;
   securityHref?: string;
+  profileHref?: string;
+  /** Which parts of the account area the app has. */
+  features?: {
+    /** Needs `profile` in `createAppAuth`. Default false. */
+    profile?: boolean;
+  };
   /** Default: the colour scheme of the page. */
   theme?: "light" | "dark";
 }
@@ -168,14 +179,14 @@ const parseAccount = (a: Record<string, unknown>): Account | null =>
 /** The frame of the account pages, with the account loaded, or why it is not. */
 function AccountFrame(
   props: PageProps & {
-    page: "overview" | "security";
+    page: "overview" | "profile" | "security";
     children: (account: Account, reload: () => void) => ReactNode;
   },
 ) {
   const locale = props.locale ?? "en";
   const p = P[locale];
   const { data, state, load } = useResource(props.basePath ?? "/api/auth", "/account", parseAccount);
-  const link = (page: "overview" | "security", href: string) => (
+  const link = (page: "overview" | "profile" | "security", href: string) => (
     <a href={href} aria-current={props.page === page ? "page" : undefined}>
       {p[page]}
     </a>
@@ -183,10 +194,11 @@ function AccountFrame(
   return (
     <AuthLayout
       {...props}
-      title={props.page === "overview" ? p.accountTitle : p.security}
+      title={props.page === "overview" ? p.accountTitle : props.page === "profile" ? R[locale].title : p.security}
       nav={
         <nav className="app-auth-nav" aria-label={p.accountNav}>
           {link("overview", props.accountHref ?? "/account")}
+          {props.features?.profile && link("profile", props.profileHref ?? "/account/profile")}
           {link("security", props.securityHref ?? "/account/security")}
         </nav>
       }
@@ -218,14 +230,35 @@ const day = (locale: UiLocale, iso: string) =>
 const moment = (locale: UiLocale, iso: string) =>
   new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short" }).format(new Date(iso));
 
-/** One or two letters for somebody without a picture: "ada.lovelace@…" gives AL. */
-export function initials(name: string): string {
-  const words = (name.includes("@") ? name.slice(0, name.indexOf("@")) : name)
-    .split(/[\s._+-]+/)
-    .filter((w) => /^[\p{L}\p{N}]/u.test(w));
-  const first = (w: string | undefined) => (w ? [...w][0]! : "");
-  const letters = words.length > 1 ? first(words[0]) + first(words.at(-1)) : first(words[0]);
-  return letters.toLocaleUpperCase() || "?";
+/** Name, picture and address. Without its profile, somebody is still their address. */
+function Person({ basePath, email }: { basePath?: string; email: string }) {
+  const { data } = useProfile(basePath);
+  const { displayName, avatar } = data?.profile ?? { displayName: null, avatar: null };
+  return (
+    <p className="app-auth-person">
+      <Avatar name={displayName ?? email} url={data?.form.avatars.find((a) => a.ref === avatar)?.url} />
+      <span>
+        <strong>{displayName ?? email}</strong>
+        {displayName && <span className="app-auth-person-email">{email}</span>}
+      </span>
+    </p>
+  );
+}
+
+export function ProfilePage(props: PageProps & Pick<Parameters<typeof ProfileForm>[0], "onSaved">) {
+  return (
+    <AccountFrame {...props} features={{ ...props.features, profile: true }} page="profile">
+      {(a) => (
+        <ProfileForm
+          basePath={props.basePath}
+          locale={props.locale}
+          account={a.email}
+          signInHref={props.signInHref}
+          onSaved={props.onSaved}
+        />
+      )}
+    </AccountFrame>
+  );
 }
 
 export function AccountPage(props: PageProps) {
@@ -235,12 +268,14 @@ export function AccountPage(props: PageProps) {
     <AccountFrame {...props} page="overview">
       {(a) => (
         <>
-          <p className="app-auth-person">
-            <span className="app-auth-initials" aria-hidden="true">
-              {initials(a.email)}
-            </span>
-            <strong>{a.email}</strong>
-          </p>
+          {props.features?.profile ? (
+            <Person basePath={props.basePath} email={a.email} />
+          ) : (
+            <p className="app-auth-person">
+              <Avatar name={a.email} />
+              <strong>{a.email}</strong>
+            </p>
+          )}
           <dl className="app-auth-facts">
             <dt>{p.memberSince}</dt>
             <dd>{day(locale, a.createdAt)}</dd>

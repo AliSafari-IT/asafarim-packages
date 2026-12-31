@@ -7,6 +7,7 @@
  *   <SignIn passkeyOnly />        passkey; an e-mail code only to set up a first passkey (signIn "passkey" mode)
  *   <Register offerPasskey />     e-mail code; then, if asked, offers a passkey
  *   <Passkeys />                  list, add, rename, remove (on an account page)
+ *   <ProfileForm />               name, picture, language, time zone and the app's own fields; `useProfile` for your own
  *   <SignOut everywhere={false} />
  *   await confirmPasskey()        step-up: re-check a passkey before a sensitive action
  */
@@ -19,6 +20,8 @@ import { type ErrorKey, type Strings, T, type UiLocale } from "./strings.ts";
 import { Message, asError, go, here, useResource, withReturn } from "./ui.tsx";
 
 export { confirmPasskey } from "./client.ts";
+export { Avatar, ProfileForm, initials, useProfile } from "./profile-form.tsx";
+export type { ProfileData, ProfileFormField, SaveState, UseProfile } from "./profile-form.tsx";
 export { safeReturnPath } from "./paths.ts";
 export type { UiLocale } from "./strings.ts";
 

@@ -12,6 +12,8 @@ export class ApiError extends Error {
     readonly status: number,
     /** Seconds to wait before the server accepts this again, when it said so. */
     readonly retryAfter: number | null = null,
+    /** The whole answer, for a route that says more. */
+    readonly body: Record<string, unknown> = {},
   ) {
     super(key);
   }
@@ -40,7 +42,7 @@ async function request<R>(url: string, init: RequestInit): Promise<R> {
   const data: unknown = await res.json().catch(() => null);
   if (!res.ok) {
     const body = isRecord(data) ? data : {};
-    throw new ApiError(errorKey(body.error), res.status, seconds(body.retryAfter));
+    throw new ApiError(errorKey(body.error), res.status, seconds(body.retryAfter), body);
   }
   // A 200 that is not our JSON (a proxy's page, a cut-off answer) is a failure, not an empty success.
   if (!isRecord(data)) throw new ApiError("other", res.status);

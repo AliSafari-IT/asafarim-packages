@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.0
+
+Optional profiles and preferences. Without `profile` in `createAppAuth` nothing changes, apart from an empty table.
+
+- `createAppAuth({ profile })`: display name, language, time zone and a picture from the app's own set, all optional.
+  Accounts without a profile get empty defaults; nobody has to fill anything in.
+- The app adds its own fields (`text`, `longtext`, `url`, `boolean`, `choice`). The package checks, stores and shows
+  them. A profile never gives a permission.
+- `GET` and `POST /profile`, for the owner's full session only. A save sends the revision it is based on, so a change made
+  in another tab is not overwritten (409).
+- `auth.profile(userId)` for the app's server code. `auth.publicProfile(userId)` gives the fields marked `public`, and only
+  if the app allows it and the person switched it on. Never an address.
+- `<ProfileForm />`, `useProfile` and `<Avatar />` in `./react`; `ProfilePage` and `features={{ profile: true }}` in
+  `./pages`.
+- Migration 4: `app_auth_profiles`. Another store can be passed as `profile.store`.
+
 ## 0.8.0
 
 Ready-made pages. Everything is opt-in; the unstyled components in `./react` work as before. No change to the database
