@@ -3,7 +3,15 @@ import { type ReactNode, act } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { AccountPage, RegisterPage, SecurityPage, SignInHelpPage, SignInPage, initials } from "../src/pages.tsx";
+import {
+  AccountPage,
+  PrivacyPage,
+  RegisterPage,
+  SecurityPage,
+  SignInHelpPage,
+  SignInPage,
+  initials,
+} from "../src/pages.tsx";
 import { P } from "../src/page-strings.ts";
 import { T, type UiLocale } from "../src/strings.ts";
 
@@ -42,7 +50,7 @@ const account = (patch: object = {}) => ({
 it.each(Object.keys(P) as UiLocale[])("shows every page in %s", async (locale) => {
   answers["/account"] = () => Response.json(account());
   answers["/passkeys"] = () => Response.json({ passkeys: [] });
-  for (const Page of [SignInPage, RegisterPage, SignInHelpPage, AccountPage, SecurityPage]) {
+  for (const Page of [SignInPage, RegisterPage, SignInHelpPage, AccountPage, SecurityPage, PrivacyPage]) {
     await render(<Page appName="Example $& App" locale={locale} />);
     expect(host.querySelector("h1")!.textContent).toBeTruthy();
     expect(host.textContent).not.toContain("{app}");

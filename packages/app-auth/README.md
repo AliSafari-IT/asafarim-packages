@@ -89,10 +89,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
 | `SignInHelpPage` | `/help/sign-in`     | missing codes, failing and lost passkeys; `support` for your own contacts |
 | `AccountPage`    | `/account`          | initials, address, member since, how the person signs in                  |
 | `ProfilePage`    | `/account/profile`  | name, picture, preferences and the app's own fields (see Profiles)        |
+| `PrivacyPage`    | `/account/privacy`  | download my data, delete my account                                       |
 | `SecurityPage`   | `/account/security` | passkeys, open sessions, recent activity, sign out                        |
 
 All take `appName`, `logo`, `aside`, `legal`, `footer`, `locale`, `theme` and the paths of the other pages (`signInHref`,
-`registerHref`, `helpHref`, `accountHref`, `securityHref`, `profileHref`, `homeHref`). The pages only show data; guard the account pages
+`registerHref`, `helpHref`, `accountHref`, `securityHref`, `profileHref`, `privacyHref`, `homeHref`). The pages only show data; guard the account pages
 on the server with `currentUser`, as the
 [Next.js example](https://github.com/AliSafari-IT/asafarim-packages/tree/main/examples/next-account) does.
 
@@ -130,6 +131,53 @@ input; React does.
 
 `profile.store` keeps profiles somewhere else: `read`, `write` (only if the revision is still the expected one) and
 `remove`.
+
+### Changing the address, exporting data, deleting the account
+
+All three are off by default, need a recent sign-in, and need `db` to be a `pg.Pool`.
+
+```ts
+export const auth = createAppAuth({
+  // …as above
+  emailChange: {
+    mailer, // smtpMailer(…), or your own: { to, subject, text, kind: "confirm" | "notice", code, locale }
+    support: "Write to help@app.example.", // in the notice to the old address
+    onChange: async ({ userId, from, to }) => {}, // inside the change; throw to refuse it
+  },
+  account: {
+    export: true,
+    close: true,
+    parts: [
+      {
+        name: "orders",
+        label: { en: "Your orders", nl: "Je bestellingen" },
+        export: (userId) => ordersOf(userId),
+        blocks: async (userId) => ((await hasOpenOrder(userId)) ? "You have an open order." : null),
+        erase: async (userId) => {
+          await anonymizeOrders(userId);
+          return { kept: "Invoices, for as long as the law requires" };
+        },
+      },
+    ],
+  },
+});
+```
+
+**The address** decides who can sign in, so the change needs three things: a sign-in (in passkey-only mode a passkey
+check) within `freshMinutes`, the code sent to the new address, and the session that asked. The old address gets a notice
+and has no way to undo the change by itself; put a way to reach people in `support`.
+
+**Deleting** runs every part, also when one fails, and deletes the account only once all are done. So `erase` must be safe
+to repeat, and it alone decides what has to stay. With `close: true` every part needs an `erase`. Use `blocks` where the
+account can't simply go, such as the last administrator. Audit rows stay for their retention, without the person. Data
+that is in no part stays where it is: list everything that carries the user id. For `@asafarim/access-control`:
+
+```ts
+{ name: "access", label: "Your access", export: (id) => exportPerson(pool, id), erase: (id) => erasePerson(pool, id) }
+```
+
+`<PrivacyPage />` (`/account/privacy`, linked with `features={{ privacy: true }}`) shows the export and the deletion;
+`SecurityPage` shows the change of address when it is on.
 
 ### Components
 
@@ -230,6 +278,8 @@ if it throws. So the app's audit trail never misses a factor change.
 | POST   | `/passkey/confirm/options`, `/passkey/confirm/verify`   | step-up: re-check one of the user's own passkeys on this session                                                         |
 | GET    | `/passkeys`                                             | the user's passkeys                                                                                                      |
 | POST   | `/passkeys/rename`, `/passkeys/delete`                  | delete needs a fresh session; passkey-only mode keeps the last one                                                       |
+| POST   | `/email/change/start`, `/email/change/verify`           | `{ email, locale? }`, then `{ code, locale? }`; with `emailChange`                                                       |
+| POST   | `/account/export`, `/account/close`                     | the export; `{ confirm: address }` deletes; with `account`                                                               |
 | POST   | `/logout`                                               | `{ everywhere?: boolean }`                                                                                               |
 
 Every POST must be same-origin (`Origin` equal to `origin`, or `Sec-Fetch-Site: same-origin`) and JSON.
@@ -259,7 +309,7 @@ Every POST must be same-origin (`Origin` equal to `origin`, or `Sec-Fetch-Site: 
 ## Tables
 
 `migrate()` creates `app_auth_users`, `app_auth_codes`, `app_auth_sessions`, `app_auth_passkeys`,
-`app_auth_challenges`, `app_auth_limits`, `app_auth_audit`, `app_auth_grants`, `app_auth_profiles` and `app_auth_migrations` in the app's database.
+`app_auth_challenges`, `app_auth_limits`, `app_auth_audit`, `app_auth_grants`, `app_auth_profiles`, `app_auth_email_changes` and `app_auth_migrations` in the app's database.
 
 Retention: once an hour (in the background of a request) and on `auth.purge()`, expired codes and challenges, ended
 sessions (a day after expiry or revocation), old limit windows and audit rows past `auditRetentionDays` (default 90)

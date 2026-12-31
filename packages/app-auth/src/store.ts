@@ -306,6 +306,108 @@ export function createStore(c: ResolvedConfig) {
       return rows.map((r) => ({ at: ts(r.at), event: r.event, outcome: r.outcome }));
     },
 
+    // --- changing the address
+    async startEmailChange(p: { userId: string; sessionId: string; email: string; codeHash: string; ttlMs: number }) {
+      await db.query(
+        `INSERT INTO app_auth_email_changes (user_id, session_id, email, code_hash, attempts, expires_at)
+         VALUES ($1, $2, $3, $4, 0, $5)
+         ON CONFLICT (user_id) DO UPDATE SET session_id = $2, email = $3, code_hash = $4, attempts = 0, expires_at = $5`,
+        [p.userId, p.sessionId, p.email, p.codeHash, iso(c.now() + p.ttlMs)],
+      );
+    },
+
+    /** Counts one attempt on the pending change of this session, before the code is compared. */
+    async attemptEmailChange(userId: string, sessionId: string, maxAttempts: number) {
+      const { rows } = await db.query<{ email: string; code_hash: string; attempts: number }>(
+        `UPDATE app_auth_email_changes SET attempts = attempts + 1
+          WHERE user_id = $1 AND session_id = $2 AND expires_at > $3 AND attempts < $4
+          RETURNING email, code_hash, attempts`,
+        [userId, sessionId, iso(c.now()), maxAttempts],
+      );
+      const r = rows[0];
+      if (r) return { ok: true as const, email: r.email, codeHash: r.code_hash, attempts: Number(r.attempts) };
+      const why = await db.query<{ attempts: number }>(
+        "SELECT attempts FROM app_auth_email_changes WHERE user_id = $1 AND session_id = $2",
+        [userId, sessionId],
+      );
+      const w = why.rows[0];
+      const reason = !w ? "no_pending_code" : Number(w.attempts) >= maxAttempts ? "too_many" : "expired";
+      return { ok: false as const, reason };
+    },
+
+    /**
+     * The change itself, all or nothing: the address, the pending change, every open code for either address, and the
+     * other sessions. `before` runs inside; if it throws, nothing changed. Null when the change was used already or the
+     * address got an account in the meantime.
+     */
+    async changeEmail(
+      p: { userId: string; sessionId: string; from: string; to: string; codeHash: string },
+      before: () => Promise<void>,
+    ): Promise<string[] | "used" | "taken"> {
+      if (!canTransact(db)) throw new Error("changing the address needs a pg.Pool");
+      return inTransaction(db, async (tx) => {
+        await tx.query("SELECT id FROM app_auth_users WHERE id = $1 FOR UPDATE", [p.userId]);
+        const pending = await tx.query("DELETE FROM app_auth_email_changes WHERE user_id = $1 AND code_hash = $2", [
+          p.userId,
+          p.codeHash,
+        ]);
+        if ((pending.rowCount ?? 0) === 0) return "used";
+        const updated = await tx.query(
+          `UPDATE app_auth_users SET email = $3 WHERE id = $1 AND email = $2 AND disabled_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM app_auth_users WHERE email = $3)`,
+          [p.userId, p.from, p.to],
+        );
+        if ((updated.rowCount ?? 0) === 0) return "taken";
+        const at = iso(c.now());
+        await tx.query(
+          "UPDATE app_auth_codes SET consumed_at = $2 WHERE email = ANY($1::text[]) AND consumed_at IS NULL",
+          [[p.from, p.to], at],
+        );
+        const ended = await tx.query<{ id: string }>(
+          `UPDATE app_auth_sessions SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL AND id <> $3 RETURNING id`,
+          [p.userId, at, p.sessionId],
+        );
+        await before();
+        return ended.rows.map((r) => r.id);
+      }).catch((err: unknown) => {
+        // Somebody registered with the address between the check and the change.
+        const e = err as { code?: unknown; constraint?: unknown };
+        if (e.code === "23505" && e.constraint === "app_auth_users_email_key") return "taken" as const;
+        throw err;
+      });
+    },
+
+    // --- the person's data
+    /** Everything the package keeps about this person, readable, without keys, hashes or counters. */
+    async exportUser(userId: string) {
+      const q = async (sql: string) => (await db.query(sql, [userId])).rows;
+      const [account, passkeys, sessions, activity, roles] = await Promise.all([
+        q('SELECT id, email, created_at AS "createdAt" FROM app_auth_users WHERE id = $1'),
+        q(`SELECT name, device_type AS "deviceType", backed_up AS "backedUp", created_at AS "createdAt",
+                  last_used_at AS "lastUsedAt" FROM app_auth_passkeys WHERE user_id = $1 ORDER BY created_at`),
+        q(`SELECT method, created_at AS "createdAt", last_seen_at AS "lastSeenAt", expires_at AS "expiresAt",
+                  revoked_at AS "endedAt" FROM app_auth_sessions WHERE user_id = $1 ORDER BY created_at`),
+        q("SELECT at, event, outcome FROM app_auth_audit WHERE user_id = $1 ORDER BY at, id"),
+        q('SELECT role, created_at AS "grantedAt" FROM app_auth_grants WHERE user_id = $1 ORDER BY role'),
+      ]);
+      return { account: account[0] ?? null, passkeys, sessions, activity, roles };
+    },
+
+    /**
+     * Deletes the account with everything that hangs on it (sessions, passkeys, roles, profile), and its codes. Audit rows
+     * stay for their retention, without the person.
+     */
+    async deleteUser(userId: string): Promise<void> {
+      if (!canTransact(db)) throw new Error("deleting an account needs a pg.Pool");
+      await inTransaction(db, async (tx) => {
+        const { rows } = await tx.query<{ email: string }>("DELETE FROM app_auth_users WHERE id = $1 RETURNING email", [
+          userId,
+        ]);
+        if (rows[0]) await tx.query("DELETE FROM app_auth_codes WHERE email = $1", [rows[0].email]);
+        await tx.query("UPDATE app_auth_audit SET user_id = NULL WHERE user_id = $1", [userId]);
+      });
+    },
+
     // --- passkeys
     async passkeys(userId: string): Promise<PasskeyRow[]> {
       const { rows } = await db.query<Record<string, unknown>>(
@@ -477,7 +579,9 @@ export function createStore(c: ResolvedConfig) {
       const day = iso(now - 24 * 3600 * 1000);
       const del = async (sql: string, params: unknown[]) => (await db.query(sql, params)).rowCount ?? 0;
       return {
-        codes: await del("DELETE FROM app_auth_codes WHERE expires_at < $1", [day]),
+        codes:
+          (await del("DELETE FROM app_auth_codes WHERE expires_at < $1", [day])) +
+          (await del("DELETE FROM app_auth_email_changes WHERE expires_at < $1", [day])),
         challenges: await del("DELETE FROM app_auth_challenges WHERE expires_at < $1", [day]),
         sessions: await del("DELETE FROM app_auth_sessions WHERE expires_at < $1 OR revoked_at < $1", [day]),
         limits: await del("DELETE FROM app_auth_limits WHERE window_start < $1", [iso(now - 2 * 24 * 3600 * 1000)]),

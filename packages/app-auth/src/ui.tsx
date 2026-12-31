@@ -1,9 +1,9 @@
 /** What the forms and the pages share: links that carry the return path, messages, loading from the app's routes. */
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, get } from "./client.ts";
+import { ApiError, confirmPasskey, get } from "./client.ts";
 import { safeReturnPath } from "./paths.ts";
-import type { UiLocale } from "./strings.ts";
+import { type ErrorKey, T, type UiLocale } from "./strings.ts";
 
 export const go = (_user: unknown, returnTo: string) => {
   window.location.assign(safeReturnPath(returnTo));
@@ -73,3 +73,46 @@ export function useResource<R>(basePath: string, route: string, parse: (body: Re
 
 export const moment = (locale: UiLocale, iso: string) =>
   new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short" }).format(new Date(iso));
+
+/** A text the app gave, in this language if it has one. */
+export const say = (label: string | Partial<Record<UiLocale, string>>, locale: UiLocale) =>
+  typeof label === "string" ? label : (label[locale] ?? label.en ?? Object.values(label)[0] ?? "");
+
+/**
+ * What went wrong with a change; when it only needs a recent check, the way to do that: a passkey here
+ * (`passkeyOnly`), or signing in again and coming back.
+ */
+export function Refusal(props: {
+  error: ErrorKey;
+  basePath: string;
+  locale: UiLocale;
+  passkeyOnly?: boolean;
+  signInHref?: string;
+  returnTo?: string;
+  onConfirmed: () => void;
+}) {
+  const t = T[props.locale];
+  if (props.error === "fresh_required" && props.passkeyOnly)
+    return (
+      <>
+        <Message kind="error">{t.confirmFirst}</Message>
+        <button
+          className="app-auth-button"
+          type="button"
+          onClick={() => void confirmPasskey(props.basePath).then((ok) => ok && props.onConfirmed())}
+        >
+          {t.confirmPasskey}
+        </button>
+      </>
+    );
+  return (
+    <>
+      <Message kind="error">{t.errors[props.error]}</Message>
+      {(props.error === "fresh_required" || props.error === "signed_out") && (
+        <a className="app-auth-signin-link" href={withReturn(props.signInHref ?? "/login", props.returnTo ?? here())}>
+          {t.signIn}
+        </a>
+      )}
+    </>
+  );
+}

@@ -9,6 +9,7 @@
  *   <AccountPage appName="Example App" />                 /account
  *   <ProfilePage appName="Example App" />                 /account/profile
  *   <SecurityPage appName="Example App" />                /account/security
+ *   <PrivacyPage appName="Example App" />                 /account/privacy
  *
  * They only show what the app's own routes answer. A page that must not be seen signed out is still guarded on the
  * server, with `currentUser`.
@@ -16,6 +17,8 @@
 import type { ReactNode } from "react";
 
 import { P } from "./page-strings.ts";
+import { ChangeEmail, CloseAccount, ExportData, type Part } from "./privacy.tsx";
+import { V } from "./privacy-strings.ts";
 import { Avatar, ProfileForm, useProfile } from "./profile-form.tsx";
 import { R } from "./profile-strings.ts";
 import { type AuthUiProps, Passkeys, Register, SignIn, SignOut } from "./react.tsx";
@@ -47,10 +50,13 @@ export interface PageProps {
   accountHref?: string;
   securityHref?: string;
   profileHref?: string;
+  privacyHref?: string;
   /** Which parts of the account area the app has. */
   features?: {
     /** Needs `profile` in `createAppAuth`. Default false. */
     profile?: boolean;
+    /** Needs `account.export` or `account.close` in `createAppAuth`. Default false. */
+    privacy?: boolean;
   };
   /** Default: the colour scheme of the page. */
   theme?: "light" | "dark";
@@ -169,6 +175,8 @@ interface Account {
   createdAt: string;
   passkeys: number;
   passkeyOnly: boolean;
+  can?: { changeEmail?: boolean; export?: boolean; close?: boolean };
+  parts?: Part[];
   session: { method: "code" | "passkey"; signedInAt: string; expiresAt: string };
 }
 
@@ -180,27 +188,29 @@ const parseAccount = (a: Record<string, unknown>): Account | null =>
 /** The frame of the account pages, with the account loaded, or why it is not. */
 function AccountFrame(
   props: PageProps & {
-    page: "overview" | "profile" | "security";
+    page: "overview" | "profile" | "security" | "privacy";
     children: (account: Account, reload: () => void) => ReactNode;
   },
 ) {
   const locale = props.locale ?? "en";
   const p = P[locale];
   const { data, state, load } = useResource(props.basePath ?? "/api/auth", "/account", parseAccount);
-  const link = (page: "overview" | "profile" | "security", href: string) => (
+  const names = { overview: p.overview, profile: p.profile, security: p.security, privacy: V[locale].title };
+  const link = (page: typeof props.page, href: string) => (
     <a href={href} aria-current={props.page === page ? "page" : undefined}>
-      {p[page]}
+      {names[page]}
     </a>
   );
   return (
     <AuthLayout
       {...props}
-      title={props.page === "overview" ? p.accountTitle : props.page === "profile" ? R[locale].title : p.security}
+      title={{ ...names, overview: p.accountTitle, profile: R[locale].title }[props.page]}
       nav={
         <nav className="app-auth-nav" aria-label={p.accountNav}>
           {link("overview", props.accountHref ?? "/account")}
           {props.features?.profile && link("profile", props.profileHref ?? "/account/profile")}
           {link("security", props.securityHref ?? "/account/security")}
+          {props.features?.privacy && link("privacy", props.privacyHref ?? "/account/privacy")}
         </nav>
       }
     >
@@ -305,6 +315,16 @@ export function SecurityPage(props: PageProps) {
             onChange={reload}
           />
           {a.passkeys < 2 && <p className="app-auth-hint">{a.passkeys === 0 ? p.noPasskeyTip : p.onePasskeyTip}</p>}
+          {a.can?.changeEmail && (
+            <ChangeEmail
+              basePath={props.basePath}
+              locale={locale}
+              email={a.email}
+              passkeyOnly={a.passkeyOnly}
+              signInHref={props.signInHref}
+              onChanged={reload}
+            />
+          )}
           <Sessions basePath={props.basePath} locale={locale} signInHref={props.signInHref} />
           <section className="app-auth-session">
             <SignOut basePath={props.basePath} locale={locale} afterSignOut={props.homeHref} />
@@ -314,6 +334,28 @@ export function SecurityPage(props: PageProps) {
           <Activity basePath={props.basePath} locale={locale} signInHref={props.signInHref} />
         </>
       )}
+    </AccountFrame>
+  );
+}
+
+export function PrivacyPage(props: PageProps) {
+  return (
+    <AccountFrame {...props} features={{ ...props.features, privacy: true }} page="privacy">
+      {(a) => {
+        const own = {
+          basePath: props.basePath,
+          locale: props.locale,
+          passkeyOnly: a.passkeyOnly,
+          signInHref: props.signInHref,
+          parts: a.parts,
+        };
+        return (
+          <>
+            {a.can?.export && <ExportData {...own} />}
+            {a.can?.close && <CloseAccount {...own} email={a.email} homeHref={props.homeHref} />}
+          </>
+        );
+      }}
     </AccountFrame>
   );
 }

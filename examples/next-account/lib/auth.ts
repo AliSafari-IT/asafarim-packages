@@ -1,4 +1,4 @@
-import { type AppAuth, type Mailer, createAppAuth } from "@asafarim/app-auth/server";
+import { type AppAuth, type EmailChangeMessage, type MailMessage, createAppAuth } from "@asafarim/app-auth/server";
 import pg from "pg";
 
 const need = (name: string) => {
@@ -8,9 +8,9 @@ const need = (name: string) => {
 };
 
 /** For trying it out: the code goes to the terminal. A real app uses `smtpMailer` or its own mail queue. */
-const terminal: Mailer = {
-  async send(message) {
-    console.log(`code for ${message.to}: ${message.code}`);
+const terminal = {
+  async send(message: MailMessage | EmailChangeMessage) {
+    console.log(message.code ? `code for ${message.to}: ${message.code}` : `to ${message.to}: ${message.text}`);
   },
 };
 
@@ -38,6 +38,9 @@ export const getAuth = () =>
         news: { type: "boolean", label: "Email me about new features", group: "preferences" },
       },
     },
+    emailChange: { mailer: terminal, support: "Write to help@app.example." },
+    // An app with data of its own lists it in `parts`, with how to export and erase it.
+    account: { export: true, close: true },
     signIn: process.env.PASSKEY_ONLY ? "passkey" : "code-or-passkey",
   }));
 

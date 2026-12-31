@@ -3,6 +3,7 @@
  * and its secret. Nothing here points at another service.
  */
 
+import type { AccountConfig } from "./account.ts";
 import type { ProfileConfig } from "./profile.ts";
 
 /**
@@ -30,6 +31,31 @@ export interface MailMessage {
   kind: "signin" | "register";
   locale: Locale;
   expiresInMinutes: number;
+}
+
+/**
+ * An e-mail about a change of address. `confirm` goes to the new address, with the code. `notice` goes to the old one,
+ * after the change; it has no code.
+ */
+export interface EmailChangeMessage {
+  to: string;
+  subject: string;
+  text: string;
+  kind: "confirm" | "notice";
+  code: string | null;
+  locale: Locale;
+}
+
+export interface EmailChangeConfig {
+  /** `smtpMailer(…)` fits. */
+  mailer: { send(message: EmailChangeMessage): Promise<void> };
+  /** Who to turn to, for the notice to the old address: "Write to help@app.example." */
+  support?: string;
+  /**
+   * Runs inside the change, before it is final: if it throws, the address stays as it was. For an app that keeps the
+   * address elsewhere, or audits the change.
+   */
+  onChange?: (event: { userId: string; from: string; to: string }) => Promise<void>;
 }
 
 export interface Mailer {
@@ -128,6 +154,10 @@ export interface AppAuthConfig {
   onSecurityEvent?: (event: SecurityEvent) => Promise<void>;
   /** Optional profiles: `{}` for a name, language and time zone; add fields and pictures of the app. Default: none. */
   profile?: ProfileConfig;
+  /** Lets people change the address they sign in with. Needs a `pg.Pool`. Default: they can't. */
+  emailChange?: EmailChangeConfig;
+  /** "Export my data" and "delete my account". Default: neither. */
+  account?: AccountConfig;
   /** Tests only. */
   now?: () => number;
 }
@@ -156,6 +186,8 @@ export interface ResolvedConfig {
   defer: (work: Promise<void>) => void;
   onSecurityEvent: (event: SecurityEvent) => Promise<void>;
   profile: ProfileConfig | null;
+  emailChange: EmailChangeConfig | null;
+  account: AccountConfig;
   log: Logger;
   now: () => number;
 }
@@ -205,6 +237,8 @@ export function resolveConfig(c: AppAuthConfig): ResolvedConfig {
   if (!c.mailer || typeof c.mailer.send !== "function") throw new AppAuthConfigError("mailer is required");
   if (c.signIn === "passkey" && typeof (c.db as { connect?: unknown }).connect !== "function")
     throw new AppAuthConfigError('signIn "passkey" needs db to be a pg.Pool (its connect() holds a transaction)');
+  if ((c.emailChange || c.account?.close) && typeof (c.db as { connect?: unknown }).connect !== "function")
+    throw new AppAuthConfigError("emailChange and account.close need db to be a pg.Pool");
   const basePath = (c.basePath ?? "/api/auth").replace(/\/$/, "");
   if (!/^\/[A-Za-z0-9/_-]*$/.test(basePath)) throw new AppAuthConfigError("basePath must be a path such as /api/auth");
   const prefix = c.cookiePrefix ?? "app-auth";
@@ -250,6 +284,8 @@ export function resolveConfig(c: AppAuthConfig): ResolvedConfig {
     defer: c.defer ?? ((work) => void work.catch(() => {})),
     onSecurityEvent: c.onSecurityEvent ?? (async () => {}),
     profile: c.profile ?? null,
+    emailChange: c.emailChange ?? null,
+    account: c.account ?? {},
     log: c.log ?? silent,
     now: c.now ?? Date.now,
   };

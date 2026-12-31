@@ -16,9 +16,11 @@ import {
 } from "@simplewebauthn/server";
 import { SmtpClient, type SmtpSecurity } from "./smtp.ts";
 
-import { type AppAuthConfig, LOCALES, type Locale, type Mailer, type ResolvedConfig, resolveConfig } from "./config.ts";
+import { type AppAuthConfig, LOCALES, type Locale, type ResolvedConfig, resolveConfig } from "./config.ts";
+import { type AccountPart, blockers, checkAccountConfig, eraseParts, exportParts } from "./account.ts";
+export type { AccountConfig, AccountPart, Label } from "./account.ts";
 import { TOKEN, hmac, randomToken, sameHex, sixDigitCode, tokenId } from "./crypto.ts";
-import { codeMessage, normalizeEmail } from "./email.ts";
+import { changeCodeMessage, changedMessage, codeMessage, normalizeEmail } from "./email.ts";
 import { clearCookie, clientIp, json, readCookie, readJson, safeReturnPath, sameOrigin, setCookie } from "./http.ts";
 import { type PasskeyRow, type PurgeCounts, type SessionMethod, type SessionRow, createStore } from "./store.ts";
 import { type Profile, type PublicProfile, createProfiles } from "./profile.ts";
@@ -37,7 +39,18 @@ export type { PurgeCounts } from "./store.ts";
 
 export { safeReturnPath } from "./paths.ts";
 export { AppAuthConfigError, DEFAULT_LIMITS, LOCALES } from "./config.ts";
-export type { AppAuthConfig, Limits, Locale, Logger, MailMessage, Mailer, Queryable, SecurityEvent } from "./config.ts";
+export type {
+  AppAuthConfig,
+  EmailChangeConfig,
+  EmailChangeMessage,
+  Limits,
+  Locale,
+  Logger,
+  MailMessage,
+  Mailer,
+  Queryable,
+  SecurityEvent,
+} from "./config.ts";
 
 /**
  * The signed-in user as the app sees it. `fresh`: signed in within `session.freshMinutes` (in `signIn: "passkey"` mode:
@@ -122,6 +135,8 @@ const ACTIVITY: Record<string, (outcome: string) => string | null> = {
   "session.revoke": (o) => (o === "one" ? "session_ended" : "other_sessions_ended"),
   "passkey.add": (o) => (o === "ok" ? "passkey_added" : null),
   "passkey.remove": () => "passkey_removed",
+  "email.change": (o) => (o === "ok" ? "email_changed" : null),
+  "account.export": () => "data_exported",
   "admin.reset": () => "reset_by_admin",
 };
 
@@ -129,6 +144,8 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
   const c = resolveConfig(config);
   const store = createStore(c);
   const profiles = c.profile ? createProfiles(c.profile, LOCALES, c.db) : null;
+  checkAccountConfig(c.account);
+  const parts: readonly AccountPart[] = c.account.parts ?? [];
   // D3: the last successful check per session, used only while the database is unreachable.
   const lastGood = new Map<string, { row: SessionRow; checkedAt: number }>();
 
@@ -554,6 +571,135 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
     ]);
   }
 
+  // --- changing the address
+
+  async function changeStart(
+    request: Request,
+    s: SessionRow & { id: string },
+    body: Record<string, unknown>,
+  ): Promise<Response> {
+    const change = c.emailChange!;
+    const email = normalizeEmail(body.email);
+    if (!email) return json(400, { error: "invalid_email" });
+    if (email === s.email) return json(400, { error: "same_email" });
+    const locale = localeOf(body.locale);
+    const L = c.limits;
+    const global = await store.peek("send-global", "all", 86_400);
+    if (global.hits >= L.sendGlobalPerDay) return tooMany(global.retryAfter);
+    // The limits of the sign-in codes, shared with them, and one for the person who asks.
+    for (const [kind, value, max, win] of [
+      ["change-user", s.userId, L.sendPerHour, 3600],
+      ["send-ip", clientIp(request, c.trustProxy), L.sendPerIp, TEN_MIN],
+      ["send-cooldown", email, 1, L.sendCooldownSeconds],
+      ["send-hour", email, L.sendPerHour, 3600],
+      ["send-day", email, L.sendPerDay, 86_400],
+    ] as const) {
+      const retry = await limited(kind, value, max, win);
+      if (retry !== null) return tooMany(retry);
+    }
+    // An address with an account gets no code, and the answer doesn't say so: this is no way to look up who has one.
+    const taken = (await store.userByEmail(email)) !== null;
+    const code = sixDigitCode();
+    const codeHash = hmac(c.secret, "change", s.userId, email, taken ? randomToken() : code);
+    await store.startEmailChange({ userId: s.userId, sessionId: s.id, email, codeHash, ttlMs: CODE_TTL_MS });
+    if (taken) void store.audit("email.change", "not_sent", s.userId);
+    else
+      c.defer(
+        (async () => {
+          try {
+            if ((await limited("send-global", "all", L.sendGlobalPerDay, 86_400)) !== null) return;
+            const m = changeCodeMessage(locale, c.appName, code, c.host);
+            await change.mailer.send({ to: email, ...m, kind: "confirm", code, locale });
+          } catch (err) {
+            c.log.error("app_auth.mail_failed", { error: (err as Error).name });
+            void store.audit("email.change", "mail_failed", s.userId);
+          }
+        })(),
+      );
+    return json(202, { ok: true, expiresIn: CODE_TTL_MS / 1000 });
+  }
+
+  async function changeVerify(
+    request: Request,
+    s: SessionRow & { id: string },
+    body: Record<string, unknown>,
+  ): Promise<Response> {
+    const change = c.emailChange!;
+    const retry = await limited("verify-ip", clientIp(request, c.trustProxy), c.limits.verifyPerIp, TEN_MIN);
+    if (retry !== null) return tooMany(retry);
+    const code = typeof body.code === "string" ? body.code.replace(/\s/g, "") : "";
+    if (!/^\d{6}$/.test(code)) return json(400, { error: "invalid_code" });
+    const attempt = await store.attemptEmailChange(s.userId, s.id, c.limits.codeAttempts);
+    if (!attempt.ok) return json(attempt.reason === "too_many" ? 429 : 400, { error: attempt.reason });
+    const to = attempt.email;
+    if (!sameHex(hmac(c.secret, "change", s.userId, to, code), attempt.codeHash)) {
+      void store.audit("email.change", "wrong", s.userId);
+      return json(400, { error: "invalid_code", attemptsLeft: Math.max(0, c.limits.codeAttempts - attempt.attempts) });
+    }
+    const result = await store.changeEmail(
+      { userId: s.userId, sessionId: s.id, from: s.email, to, codeHash: attempt.codeHash },
+      async () => change.onChange?.({ userId: s.userId, from: s.email, to }),
+    );
+    if (result === "used") return json(400, { error: "used" });
+    // Only somebody who reads the new address gets to know this.
+    if (result === "taken") return json(409, { error: "email_taken" });
+    forget([...result, s.id]);
+    void store.audit("email.change", "ok", s.userId);
+    const locale = localeOf(body.locale);
+    c.defer(
+      change.mailer
+        .send({
+          to: s.email,
+          ...changedMessage(locale, c.appName, c.host, change.support),
+          kind: "notice",
+          code: null,
+          locale,
+        })
+        .catch((err: unknown) => {
+          c.log.error("app_auth.mail_failed", { error: (err as Error).name });
+          void store.audit("email.change", "notice_failed", s.userId);
+        }),
+    );
+    return json(200, { ok: true, email: to });
+  }
+
+  // --- the person's data
+
+  const partFailed = (step: string) => (part: string, err: unknown) =>
+    c.log.error("app_auth.account_part_failed", { step, part, error: (err as Error).name });
+
+  async function exportAccount(userId: string): Promise<Response> {
+    const retry = await limited("export", userId, 10, 3600);
+    if (retry !== null) return tooMany(retry);
+    const own = await store.exportUser(userId);
+    const profile = profiles ? (await profiles.load(userId)).profile : null;
+    const app = await exportParts(parts, userId, partFailed("export"));
+    void store.audit("account.export", app.failed.length > 0 ? "incomplete" : "ok", userId);
+    return json(200, {
+      exportedAt: new Date(c.now()).toISOString(),
+      incomplete: app.failed,
+      data: { ...own, profile, ...app.data },
+    });
+  }
+
+  async function closeAccount(s: SessionRow & { id: string }, body: Record<string, unknown>): Promise<Response> {
+    // Typed by the person, so a stray click can't do this.
+    if (normalizeEmail(body.confirm) !== s.email) return json(400, { error: "confirm_mismatch" });
+    const reasons = await blockers(parts, s.userId);
+    if (reasons.length > 0) return json(409, { error: "close_blocked", reasons });
+    const { done, failed } = await eraseParts(parts, s.userId, partFailed("erase"));
+    if (failed.length > 0) {
+      // The account stays, so the person can see what is left and try again.
+      void store.audit("account.close", "incomplete", s.userId);
+      return json(503, { error: "close_incomplete", done, failed });
+    }
+    await profiles?.remove(s.userId);
+    await store.deleteUser(s.userId);
+    for (const [id, x] of lastGood) if (x.row.userId === s.userId) lastGood.delete(id);
+    void store.audit("account.close", "ok");
+    return json(200, { ok: true, done }, [clearCookie(c.cookies.session, c.secure)]);
+  }
+
   // --- the person's own sessions and activity
 
   async function sessionList(current: { id: string; userId: string }): Promise<Response> {
@@ -637,6 +783,13 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
           createdAt: new Date(createdAt).toISOString(),
           passkeys,
           passkeyOnly: c.passkeyOnly,
+          // What this app lets people do here, for the pages.
+          can: {
+            changeEmail: c.emailChange !== null,
+            export: c.account.export === true,
+            close: c.account.close === true,
+          },
+          parts: parts.map((p) => ({ name: p.name, label: p.label })),
           session: {
             method: s.method,
             signedInAt: new Date(s.authenticatedAt).toISOString(),
@@ -726,6 +879,19 @@ export function createAppAuth(config: AppAuthConfig): AppAuth {
           void store.audit("session.revoke", `others_${ended.length}`, s.userId);
           return json(200, { ok: true, ended: ended.length });
         }
+        case "/email/change/start":
+          if (!c.emailChange) break;
+          return fresh ? await changeStart(request, s, body) : json(403, { error: "fresh_required" });
+        case "/email/change/verify":
+          if (!c.emailChange) break;
+          // The start proved who this is; the code may take longer to arrive than a session stays fresh.
+          return await changeVerify(request, s, body);
+        case "/account/export":
+          if (!c.account.export) break;
+          return fresh ? await exportAccount(s.userId) : json(403, { error: "fresh_required" });
+        case "/account/close":
+          if (!c.account.close) break;
+          return fresh ? await closeAccount(s, body) : json(403, { error: "fresh_required" });
         case "/profile":
           if (profiles) return await saveProfile(s.userId, body);
           break;
@@ -815,7 +981,7 @@ export function smtpMailer(o: {
   /** The name announced in EHLO: the app's host. */
   heloName: string;
   ca?: string | Buffer;
-}): Mailer {
+}): { send(message: { to: string; subject: string; text: string }): Promise<void> } {
   const client = new SmtpClient({
     host: o.host,
     port: o.port,

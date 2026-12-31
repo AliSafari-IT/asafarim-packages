@@ -158,6 +158,22 @@ CREATE UNIQUE INDEX app_auth_sessions_handle ON app_auth_sessions (handle);
 CREATE INDEX app_auth_audit_user ON app_auth_audit (user_id, at DESC) WHERE user_id IS NOT NULL;
 `,
   },
+  {
+    version: 6,
+    name: "changing the sign-in address (0.11.0)",
+    sql: `
+-- At most one pending change per person, bound to the session that asked for it. code_hash is NULL when no code was sent
+-- (the address has an account already), so checking it fails exactly like a wrong code.
+CREATE TABLE app_auth_email_changes (
+  user_id    uuid PRIMARY KEY REFERENCES app_auth_users (id) ON DELETE CASCADE,
+  session_id text NOT NULL,
+  email      text NOT NULL,
+  code_hash  text,
+  attempts   integer NOT NULL DEFAULT 0,
+  expires_at timestamptz NOT NULL
+);
+`,
+  },
 ];
 
 /** Applies the missing migrations. Returns the versions it applied (empty when up to date). */
