@@ -28,6 +28,8 @@ TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres pnpm te
 The tests create their own databases and drop them. Without `TEST_DATABASE_URL` the database tests are skipped; in CI
 that is an error. `pnpm build && pnpm check:pack` checks the files that a user would get.
 
+[examples/next-account](examples/next-account) is a Next.js app with sign-in pages and an account area.
+
 ## Release a package
 
 Raise `version` in the `package.json` of the package, describe it in its `CHANGELOG.md`, and merge to `main`. The

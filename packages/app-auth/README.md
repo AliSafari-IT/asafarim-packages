@@ -67,6 +67,40 @@ nobody were signed in. To answer "try again later" instead, pass `{ whenUnavaila
 `SessionUnavailableError` (from `./server`) into a 503. Use it wherever `null` ends in "your session has ended". The
 package's own routes always answer 503 `unavailable` then, never 401.
 
+### Ready-made pages
+
+```tsx
+// app/layout.tsx
+import "@asafarim/app-auth/styles.css";
+
+// app/login/page.tsx
+import { SignInPage } from "@asafarim/app-auth/pages";
+import { safeReturnPath } from "@asafarim/app-auth/server";
+
+export default async function Page({ searchParams }: { searchParams: Promise<{ returnTo?: string }> }) {
+  return <SignInPage appName="Example App" returnTo={safeReturnPath((await searchParams).returnTo)} />;
+}
+```
+
+| Page             | Default path        | What it does                                                              |
+| ---------------- | ------------------- | ------------------------------------------------------------------------- |
+| `SignInPage`     | `/login`            | code or passkey; `passkeyOnly`, or `signup={false}` to hide registration  |
+| `RegisterPage`   | `/register`         | code, then the offer of a passkey (`offerPasskey={false}` to skip)        |
+| `SignInHelpPage` | `/help/sign-in`     | missing codes, failing and lost passkeys; `support` for your own contacts |
+| `AccountPage`    | `/account`          | initials, address, member since, how the person signs in                  |
+| `SecurityPage`   | `/account/security` | passkeys, this session, sign out here or everywhere                       |
+
+All take `appName`, `logo`, `aside`, `legal`, `footer`, `locale`, `theme` and the paths of the other pages (`signInHref`,
+`registerHref`, `helpHref`, `accountHref`, `securityHref`, `homeHref`). The pages only show data; guard the account pages
+on the server with `currentUser`, as the
+[Next.js example](https://github.com/AliSafari-IT/asafarim-packages/tree/main/examples/next-account) does.
+
+The style sheet follows the page's `color-scheme` and font. Set `--app-auth-brand`, `--app-auth-brand-ink`,
+`--app-auth-accent`, `--app-auth-accent-ink`, `--app-auth-bg`, `--app-auth-ink`, `--app-auth-muted`, `--app-auth-line`,
+`--app-auth-field`, `--app-auth-error` and `--app-auth-radius` to fit your app; use `light-dark()` for both schemes.
+
+### Components
+
 ```tsx
 // app/login/page.tsx, app/register/page.tsx, app/account/security/page.tsx (client components)
 import { SignIn, Register, Passkeys, SignOut } from "@asafarim/app-auth/react";
@@ -76,7 +110,7 @@ import { SignIn, Register, Passkeys, SignOut } from "@asafarim/app-auth/react";
 <SignOut everywhere />
 ```
 
-The components are unstyled; style the `app-auth-…` classes in the app.
+The components are unstyled; import `styles.css`, or style the `app-auth-…` classes in the app.
 
 The links between `<SignIn />` and `<Register />` carry `returnTo` along as `?returnTo=…`. Read it back in the page with
 `safeReturnPath`, which turns anything but a local path into `/`:
@@ -151,6 +185,7 @@ if it throws. So the app's audit trail never misses a factor change.
 | Method | Route                                                   |                                                                                                                          |
 | ------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | GET    | `/session`                                              | `{ user: { id, email, fresh, method, passkeyCheckedAt } \| null, enrolment? }`                                           |
+| GET    | `/account`                                              | the address, creation date, number of passkeys and this session                                                          |
 | POST   | `/email/start`                                          | `{ email, intent: "signin" \| "register", locale? }` → 202 `{ expiresIn, resendAfter }`, always the same for any address |
 | POST   | `/email/verify`                                         | `{ code, returnTo? }` → session cookie                                                                                   |
 | POST   | `/passkey/login/options`, `/passkey/login/verify`       | passkey sign-in (discoverable credentials)                                                                               |

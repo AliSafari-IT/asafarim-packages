@@ -92,6 +92,13 @@ export function createStore(c: ResolvedConfig) {
       return r ? { id: r.id, email: r.email, disabled: r.disabled_at !== null } : null;
     },
 
+    async userCreatedAt(id: string): Promise<number | null> {
+      const { rows } = await db.query<{ created_at: unknown }>("SELECT created_at FROM app_auth_users WHERE id = $1", [
+        id,
+      ]);
+      return rows[0] ? ts(rows[0].created_at) : null;
+    },
+
     /** The user for this address, created when missing (race-safe). */
     async ensureUser(email: string): Promise<{ user: User; created: boolean }> {
       const ins = await db.query<{ id: string }>(

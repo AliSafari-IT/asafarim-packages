@@ -23,7 +23,7 @@ const FORBIDDEN = [
   /\b(sk|pk|ghp|npm)_[A-Za-z0-9]{16,}/,
 ];
 /** Entry points that run in a browser may not reach server code. */
-const BROWSER = { "access-control": ["index", "react"], "app-auth": ["react"], "app-dock": ["index"] };
+const BROWSER = { "access-control": ["index", "react"], "app-auth": ["react", "pages"], "app-dock": ["index"] };
 
 const work = mkdtempSync(join(tmpdir(), "check-pack-"));
 try {

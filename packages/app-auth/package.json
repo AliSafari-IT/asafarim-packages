@@ -1,6 +1,6 @@
 {
   "name": "@asafarim/app-auth",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "private": true,
   "description": "Self-contained, same-origin sign-in for one app: e-mail codes, passkeys, sessions, rate limits and audit, in the app's own database. No identity service, no redirects.",
   "license": "Apache-2.0",
@@ -12,7 +12,9 @@
   },
   "homepage": "https://github.com/AliSafari-IT/asafarim-packages/tree/main/packages/app-auth#readme",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "**/*.css"
+  ],
   "engines": {
     "node": ">=24"
   },
@@ -33,6 +35,11 @@
       "types": "./dist/react.d.ts",
       "default": "./dist/react.js"
     },
+    "./pages": {
+      "types": "./dist/pages.d.ts",
+      "default": "./dist/pages.js"
+    },
+    "./styles.css": "./dist/styles.css",
     "./grants": {
       "types": "./dist/grants.d.ts",
       "default": "./dist/grants.js"
@@ -48,7 +55,7 @@
     "NOTICE"
   ],
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp src/styles.css dist/styles.css",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

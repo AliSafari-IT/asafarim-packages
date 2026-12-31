@@ -149,6 +149,23 @@ describe.skipIf(!ADMIN)("app-auth flows (PostgreSQL)", () => {
     expect((await start()).body.resendAfter).toBe(3600 - 60); // the second and last of this hour
   });
 
+  it("shows the account to its own full session only", async () => {
+    const auth = make();
+    const at = new Date(now).toISOString();
+    expect((await browser(auth).get("/account")).status).toBe(401);
+    const { b } = await registerAndSignIn(auth);
+    expect(await b.get("/account")).toMatchObject({
+      status: 200,
+      body: {
+        email: "new@example.com",
+        createdAt: at,
+        passkeys: 0,
+        passkeyOnly: false,
+        session: { method: "code", signedInAt: at },
+      },
+    });
+  });
+
   it("signs an existing account in, and rotates the session id", async () => {
     const auth = make();
     const { b } = await registerAndSignIn(auth);
@@ -580,6 +597,7 @@ describe.skipIf(!ADMIN)("app-auth flows (PostgreSQL)", () => {
     const v = await b.post("/email/verify", { code: lastCode(), returnTo: "/orders" });
     expect(v.status).toBe(200);
     expect(v.body).toMatchObject({ enrolment: true, user: { id } });
+    expect((await b.get("/account")).status).toBe(401);
 
     // Not signed in for the app.
     const req = new Request(`${ORIGIN}/x`, { headers: { cookie: `${SID}=${b.jar.get(SID)}` } });
