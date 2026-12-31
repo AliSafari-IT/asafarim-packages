@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.1
+
+The forms hold up when something goes wrong. Component props stay compatible; no change to the database tables.
+
+- After a code is sent, "Send a new code" counts down to the moment the server takes the next request. A longer limit
+  of the server is honoured. The code can be entered meanwhile.
+- The code form shows the address, says to use the code from the latest e-mail, and moves the focus to the field. After
+  an expired, used or refused code it offers a new code instead of a field that can't work any more.
+- `<Passkeys />` tells loading, empty, failed (with "Try again") and signed out (with a link to sign in) apart. A failed
+  request or an answer of another shape no longer goes unnoticed, and a late answer never replaces a newer one. New
+  optional props `signInHref` and `returnTo`.
+- A closed passkey prompt, a device without passkeys and a passkey that exists already have their own messages.
+- `<SignIn returnTo>` and `<Register returnTo>` pass the place to return to along in the link to each other, as
+  `?returnTo=…`. `safeReturnPath`, new in `./server` and `./react`, reads it back safely.
+- `POST /email/start` answers with `resendAfter` (seconds); `mail_unavailable` carries `retryAfter`. Both follow from the
+  limits alone and are the same for any address.
+- Fixed: a return path such as `/.//other.example` came through the server's check as `//other.example`. The package's
+  own components did not follow it; an app with its own `onSignedIn` could have.
+- `<SignIn passkeyOnly />` has a way back from the e-mail code to the passkey.
+
 ## 0.7.0
 
 A database that can't be reached no longer looks like a session that ended.

@@ -137,6 +137,18 @@ describe.skipIf(!ADMIN)("app-auth flows (PostgreSQL)", () => {
     expect(s.body.user).toMatchObject({ email: "new@example.com", fresh: true });
   });
 
+  it("says when the next code can be asked for, the longest limit first", async () => {
+    const auth = make({ limits: { sendPerHour: 2 } });
+    const b = browser(auth);
+    const start = () => b.post("/email/start", { email: "nobody@example.com" });
+    now += 20_000;
+    expect((await start()).body.resendAfter).toBe(40);
+    const early = await start();
+    expect([early.status, early.body.retryAfter]).toEqual([429, 40]);
+    now += 40_000;
+    expect((await start()).body.resendAfter).toBe(3600 - 60); // the second and last of this hour
+  });
+
   it("signs an existing account in, and rotates the session id", async () => {
     const auth = make();
     const { b } = await registerAndSignIn(auth);
@@ -156,7 +168,7 @@ describe.skipIf(!ADMIN)("app-auth flows (PostgreSQL)", () => {
     const b = browser(auth);
     const r = await b.post("/email/start", { email: "nobody@example.com" });
     expect(r.status).toBe(202);
-    expect(r.body).toEqual({ ok: true, expiresIn: 600 });
+    expect(r.body).toEqual({ ok: true, expiresIn: 600, resendAfter: expect.any(Number) });
     expect(mail).toHaveLength(0);
     const v = await b.post("/email/verify", { code: "123456" });
     expect(v.body.error).toBe("invalid_code");
@@ -550,12 +562,12 @@ describe.skipIf(!ADMIN)("app-auth flows (PostgreSQL)", () => {
     await createAdmin(db).createUser({ email: "new-staff@example.com" });
     const b = browser(auth);
     const withKey = await b.post("/email/start", { email: "has@example.com" });
-    now += 61_000;
+    now += 60_000;
     const unknown = await b.post("/email/start", { email: "nobody@example.com", intent: "register" });
-    now += 61_000;
+    now += 60_000;
     const enrolling = await b.post("/email/start", { email: "new-staff@example.com" });
     for (const r of [withKey, unknown, enrolling])
-      expect([r.status, r.body]).toEqual([202, { ok: true, expiresIn: 600 }]);
+      expect([r.status, r.body]).toEqual([202, { ok: true, expiresIn: 600, resendAfter: withKey.body.resendAfter }]);
     expect(mail.map((m) => m.to)).toEqual(["new-staff@example.com"]);
   });
 
