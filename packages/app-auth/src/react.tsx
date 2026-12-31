@@ -9,21 +9,23 @@
  *   <Passkeys />                  list, add, rename, remove (on an account page)
  *   <ProfileForm />               name, picture, language, time zone and the app's own fields; `useProfile` for your own
  *   <Sessions />, <Activity />    where the person is signed in, and what happened lately
+ *   <ChangeEmail />, <ExportData />, <CloseAccount />    what the server lets people do with their account
  *   <SignOut everywhere={false} />
  *   await confirmPasskey()        step-up: re-check a passkey before a sensitive action
  */
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
 
-import { ApiError, addPasskey, confirmPasskey, passkeyCeremony, post, seconds } from "./client.ts";
+import { ApiError, addPasskey, passkeyCeremony, post, seconds } from "./client.ts";
 import { safeReturnPath } from "./paths.ts";
 import { type ErrorKey, type Strings, T, type UiLocale } from "./strings.ts";
-import { Message, asError, go, here, useResource, withReturn } from "./ui.tsx";
+import { Message, Refusal, asError, go, useResource, withReturn } from "./ui.tsx";
 
 export { confirmPasskey } from "./client.ts";
 export { Avatar, ProfileForm, initials, useProfile } from "./profile-form.tsx";
 export type { ProfileData, ProfileFormField, SaveState, UseProfile } from "./profile-form.tsx";
 export { safeReturnPath } from "./paths.ts";
+export { ChangeEmail, CloseAccount, ExportData } from "./privacy.tsx";
 export { Activity, Sessions } from "./security.tsx";
 export type { SessionItem } from "./security.tsx";
 export type { UiLocale } from "./strings.ts";
@@ -514,18 +516,18 @@ export function Passkeys(props: {
     }
   };
 
-  const signInLink = () => (
-    <a className="app-auth-signin-link" href={withReturn(props.signInHref ?? "/login", props.returnTo ?? here())}>
-      {t.signIn}
-    </a>
-  );
-
   if (state === "signed_out")
     return (
       <section className="app-auth app-auth-passkeys">
         <h2 className="app-auth-title">{t.passkeys}</h2>
-        <Message kind="error">{t.errors.signed_out}</Message>
-        {signInLink()}
+        <Refusal
+          error="signed_out"
+          basePath={basePath}
+          locale={props.locale ?? "en"}
+          signInHref={props.signInHref}
+          returnTo={props.returnTo}
+          onConfirmed={() => {}}
+        />
       </section>
     );
 
@@ -535,27 +537,20 @@ export function Passkeys(props: {
       props.onChange?.();
     });
 
-  const confirm = () =>
-    run(async () => {
-      if (!(await confirmPasskey(basePath))) throw new ApiError("fresh_required", 0);
-    });
-
   return (
     <section className="app-auth app-auth-passkeys" aria-busy={state === "loading" || undefined}>
       <h2 className="app-auth-title">{t.passkeys}</h2>
       {error && (
-        <Message kind="error">
-          {error === "fresh_required" && props.passkeyOnly ? t.confirmFirst : t.errors[error]}
-        </Message>
+        <Refusal
+          error={error}
+          basePath={basePath}
+          locale={props.locale ?? "en"}
+          passkeyOnly={props.passkeyOnly}
+          signInHref={props.signInHref}
+          returnTo={props.returnTo}
+          onConfirmed={() => setError(null)}
+        />
       )}
-      {error === "fresh_required" &&
-        (props.passkeyOnly ? (
-          <button className="app-auth-button" type="button" disabled={busy} onClick={() => void confirm()}>
-            {t.confirmPasskey}
-          </button>
-        ) : (
-          signInLink()
-        ))}
       {state === "loading" && items === null && <Message kind="info">{t.loading}</Message>}
       {state === "failed" && (
         <>

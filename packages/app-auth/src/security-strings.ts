@@ -28,6 +28,8 @@ const en = {
     other_sessions_ended: "Ended all other sessions",
     passkey_added: "Added a passkey",
     passkey_removed: "Removed a passkey",
+    email_changed: "Changed the email address",
+    data_exported: "Downloaded account data",
     reset_by_admin: "An administrator reset the sign-in",
   },
 };
@@ -61,6 +63,8 @@ const nl: SecurityStrings = {
     other_sessions_ended: "Alle andere sessies beëindigd",
     passkey_added: "Een passkey toegevoegd",
     passkey_removed: "Een passkey verwijderd",
+    email_changed: "E-mailadres gewijzigd",
+    data_exported: "Accountgegevens gedownload",
     reset_by_admin: "Een beheerder heeft de aanmelding gereset",
   },
 };
@@ -93,6 +97,8 @@ const fr: SecurityStrings = {
     other_sessions_ended: "Fin de toutes les autres sessions",
     passkey_added: "Clé d'accès ajoutée",
     passkey_removed: "Clé d'accès supprimée",
+    email_changed: "Adresse e-mail modifiée",
+    data_exported: "Données du compte téléchargées",
     reset_by_admin: "Connexion réinitialisée par un administrateur",
   },
 };
@@ -128,6 +134,8 @@ const de: SecurityStrings = {
     other_sessions_ended: "Alle anderen Sitzungen beendet",
     passkey_added: "Einen Passkey hinzugefügt",
     passkey_removed: "Einen Passkey entfernt",
+    email_changed: "E-Mail-Adresse geändert",
+    data_exported: "Kontodaten heruntergeladen",
     reset_by_admin: "Eine Administratorin oder ein Administrator hat die Anmeldung zurückgesetzt",
   },
 };

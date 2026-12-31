@@ -11,7 +11,8 @@ import { createAdmin } from "../src/admin.ts";
 import type { MailMessage, Queryable, SecurityEvent } from "../src/config.ts";
 import { createGrants } from "../src/grants.ts";
 import { migrate } from "../src/migrations.ts";
-import { type AppAuth, SessionUnavailableError, createAppAuth } from "../src/server.ts";
+import type { AccountConfig } from "../src/account.ts";
+import { type AppAuth, type EmailChangeMessage, SessionUnavailableError, createAppAuth } from "../src/server.ts";
 import { type SoftPasskey, softPasskey } from "./authenticator.ts";
 
 const ADMIN = process.env.TEST_DATABASE_URL;
@@ -62,7 +63,7 @@ describe.skipIf(!ADMIN)("app-auth flows (PostgreSQL)", () => {
     pool = new pg.Pool({ connectionString: url.toString(), max: 4 });
     // DROP DATABASE … WITH (FORCE) in afterAll terminates idle clients (57P01); that is expected, not a test error.
     pool.on("error", () => undefined);
-    expect(await migrate(pool)).toEqual([1, 2, 3, 4, 5]);
+    expect(await migrate(pool)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(await migrate(pool)).toEqual([]); // idempotent
   });
 
@@ -163,6 +164,250 @@ describe.skipIf(!ADMIN)("app-auth flows (PostgreSQL)", () => {
         passkeyOnly: false,
         session: { method: "code", signedInAt: at },
       },
+    });
+  });
+
+  describe("changing the address", () => {
+    const sent: EmailChangeMessage[] = [];
+    const make2 = (patch: Partial<Parameters<typeof createAppAuth>[0]> = {}, onChange?: () => Promise<void>) => {
+      sent.length = 0;
+      return make({
+        emailChange: {
+          mailer: { send: async (m) => void sent.push(m) },
+          support: "Write to help@app.example.",
+          onChange,
+        },
+        ...patch,
+      });
+    };
+    const start = (b: ReturnType<typeof browser>, email: string) => b.post("/email/change/start", { email });
+    const verify = (b: ReturnType<typeof browser>, code = sent.at(-1)!.code) =>
+      b.post("/email/change/verify", { code });
+
+    it("is off by default", async () => {
+      const { b } = await registerAndSignIn(make());
+      expect((await start(b, "next@example.com")).status).toBe(404);
+      expect((await b.get("/account")).body.can).toEqual({ changeEmail: false, export: false, close: false });
+    });
+
+    it("moves the account, tells the old address and ends the other sessions", async () => {
+      const auth = make2();
+      const { b, r } = await registerAndSignIn(auth);
+      now += 60_000;
+      const other = browser(auth);
+      await other.post("/email/start", { email: "new@example.com" });
+      await other.post("/email/verify", { code: lastCode() });
+      now += 60_000;
+      const waiting = browser(auth); // a code on its way to the old address
+      await waiting.post("/email/start", { email: "new@example.com" });
+
+      expect((await start(b, " Next@Example.com ")).status).toBe(202);
+      expect(sent).toMatchObject([{ to: "next@example.com", kind: "confirm" }]);
+      expect((await b.get("/account")).body.email).toBe("new@example.com"); // nothing yet
+      now += 9 * 60_000; // no longer fresh: the start was the proof
+      expect((await verify(b)).body).toEqual({ ok: true, email: "next@example.com" });
+      expect(sent[1]).toMatchObject({ to: "new@example.com", kind: "notice", code: null });
+      expect(sent[1]!.text).toContain("help@app.example");
+      expect(sent[1]!.text).not.toContain("next@example.com");
+      expect((await b.get("/session")).body.user).toMatchObject({
+        id: (r.body.user as { id: string }).id,
+        email: "next@example.com",
+      });
+      expect((await other.get("/session")).body.user).toBeNull();
+      expect((await waiting.post("/email/verify", { code: lastCode() })).body.error).toBe("used");
+      expect((await verify(b, "123456")).body.error).toBe("no_pending_code");
+    });
+
+    it("needs a recent sign-in, and the session that asked", async () => {
+      const auth = make2();
+      const { b } = await registerAndSignIn(auth);
+      expect((await start(b, "new@example.com")).body.error).toBe("same_email");
+      await start(b, "next@example.com");
+      now += 6 * 60_000;
+      expect((await start(b, "third@example.com")).body.error).toBe("fresh_required");
+      const other = browser(auth);
+      await other.post("/email/start", { email: "new@example.com" });
+      await other.post("/email/verify", { code: lastCode() });
+      expect((await verify(other)).body.error).toBe("no_pending_code");
+      now += 5 * 60_000;
+      expect((await verify(b)).body.error).toBe("expired");
+      expect((await browser(auth).post("/email/change/start", { email: "x@example.com" })).status).toBe(401);
+    });
+
+    it("stops after five wrong codes", async () => {
+      const auth = make2();
+      const { b } = await registerAndSignIn(auth);
+      await start(b, "next@example.com");
+      const wrong = sent[0]!.code === "000000" ? "000001" : "000000";
+      for (let i = 0; i < 5; i++) expect((await verify(b, wrong)).body.error).toBe("invalid_code");
+      expect(await verify(b)).toMatchObject({ status: 429, body: { error: "too_many" } });
+      expect((await b.get("/account")).body.email).toBe("new@example.com");
+    });
+
+    it("does not tell whether an address has an account", async () => {
+      const auth = make2();
+      await registerAndSignIn(auth, "taken@example.com");
+      const { b } = await registerAndSignIn(auth);
+      const free = await start(b, "free@example.com");
+      now += 60_000;
+      const taken = await start(b, "taken@example.com");
+      expect([taken.status, taken.body]).toEqual([free.status, free.body]);
+      expect(sent.map((m) => m.to)).toEqual(["free@example.com"]);
+    });
+
+    it("says that the address is taken only to who reads its mail", async () => {
+      const auth = make2();
+      const { b } = await registerAndSignIn(auth);
+      await start(b, "next@example.com");
+      await createAdmin(db).createUser({ email: "next@example.com" });
+      expect(await verify(b)).toMatchObject({ status: 409, body: { error: "email_taken" } });
+      expect((await b.get("/account")).body.email).toBe("new@example.com");
+    });
+
+    it("changes nothing when the app refuses", async () => {
+      let refuse = true;
+      const auth = make2({}, async () => {
+        if (refuse) throw new Error("no");
+      });
+      const { b } = await registerAndSignIn(auth);
+      await start(b, "next@example.com");
+      expect((await verify(b)).status).toBe(503);
+      expect((await b.get("/account")).body.email).toBe("new@example.com");
+      expect(sent).toHaveLength(1);
+      refuse = false;
+      expect((await verify(b)).status).toBe(200);
+    });
+
+    it("changes once for two requests at the same time", async () => {
+      const auth = make2();
+      const { b } = await registerAndSignIn(auth);
+      await start(b, "next@example.com");
+      const both = await Promise.all([verify(b), verify(b)]);
+      expect(both.map((x) => x.status).sort()).toEqual([200, 400]);
+    });
+  });
+
+  describe("the person's data", () => {
+    const orders = new Map<string, string[]>();
+    let broken = false;
+    let onlyAdmin = false;
+    const account: AccountConfig = {
+      export: true,
+      close: true,
+      parts: [
+        {
+          name: "orders",
+          label: "Your orders",
+          export: async (id) => {
+            if (broken) throw new Error("down");
+            return orders.get(id) ?? [];
+          },
+          erase: async (id) => {
+            orders.delete(id);
+            return { kept: "Invoices, for seven years" };
+          },
+        },
+        {
+          name: "team",
+          label: "Your team",
+          blocks: async () => (onlyAdmin ? "You are the only administrator." : null),
+          erase: async () => {
+            if (broken) throw new Error("down");
+          },
+        },
+      ],
+    };
+    beforeEach(() => {
+      broken = onlyAdmin = false;
+      orders.clear();
+    });
+
+    it("exports what is kept, and names what is missing", async () => {
+      const auth = make({ account, profile: {} });
+      const { b, r } = await registerAndSignIn(auth);
+      const id = (r.body.user as { id: string }).id;
+      orders.set(id, ["tea"]);
+      await b.post("/profile", { revision: 0, changes: { displayName: "Ada" } });
+      await new Promise((ok) => setTimeout(ok, 50));
+      const full = await b.post("/account/export");
+      expect(full.body).toMatchObject({
+        incomplete: [],
+        data: {
+          account: { id, email: "new@example.com" },
+          profile: { displayName: "Ada" },
+          sessions: [{ method: "code" }],
+          activity: [{ event: "signup" }],
+          passkeys: [],
+          roles: [],
+          orders: ["tea"],
+        },
+      });
+      for (const { id: hash } of (await pool.query("SELECT id FROM app_auth_sessions")).rows)
+        expect(JSON.stringify(full.body)).not.toContain(hash);
+      broken = true;
+      const partial = await b.post("/account/export");
+      expect(partial.body.incomplete).toEqual(["orders"]);
+      expect(partial.body.data).not.toHaveProperty("orders");
+      now += 6 * 60_000;
+      expect((await b.post("/account/export")).body.error).toBe("fresh_required");
+    });
+
+    it("deletes the account and everything that hangs on it", async () => {
+      const auth = make({ account, profile: {} });
+      const { b, r } = await registerAndSignIn(auth);
+      const { b: other } = await registerAndSignIn(auth, "other@example.com");
+      const id = (r.body.user as { id: string }).id;
+      orders.set(id, ["tea"]);
+      expect((await b.post("/account/close", { confirm: "other@example.com" })).body.error).toBe("confirm_mismatch");
+      expect((await b.post("/account/close", {})).body.error).toBe("confirm_mismatch");
+      const closed = await b.post("/account/close", { confirm: " New@example.com" });
+      expect(closed).toMatchObject({
+        status: 200,
+        body: { ok: true, done: [{ name: "orders", kept: "Invoices, for seven years" }, { name: "team" }] },
+      });
+      expect(b.jar.size).toBe(0);
+      expect(orders.has(id)).toBe(false);
+      const left = async (table: string, column = "user_id") =>
+        (await pool.query(`SELECT 1 FROM ${table} WHERE ${column}::text = $1`, [id])).rowCount;
+      expect(await left("app_auth_users", "id")).toBe(0);
+      for (const table of ["app_auth_sessions", "app_auth_profiles", "app_auth_audit"])
+        expect(await left(table)).toBe(0);
+      expect((await pool.query("SELECT 1 FROM app_auth_codes WHERE email = 'new@example.com'")).rowCount).toBe(0);
+      expect((await other.get("/session")).body.user).not.toBeNull();
+    });
+
+    it("deletes nothing while a part says no", async () => {
+      const auth = make({ account });
+      const { b, r } = await registerAndSignIn(auth);
+      const id = (r.body.user as { id: string }).id;
+      orders.set(id, ["tea"]);
+      onlyAdmin = true;
+      expect(await b.post("/account/close", { confirm: "new@example.com" })).toMatchObject({
+        status: 409,
+        body: { error: "close_blocked", reasons: [{ name: "team", reason: "You are the only administrator." }] },
+      });
+      expect(orders.has(id)).toBe(true);
+    });
+
+    it("keeps the account until every part is done, and can be tried again", async () => {
+      const auth = make({ account });
+      const { b } = await registerAndSignIn(auth);
+      broken = true;
+      expect(await b.post("/account/close", { confirm: "new@example.com" })).toMatchObject({
+        status: 503,
+        body: { error: "close_incomplete", done: [{ name: "orders" }], failed: [{ name: "team", label: "Your team" }] },
+      });
+      expect((await b.get("/session")).body.user).not.toBeNull();
+      broken = false;
+      expect((await b.post("/account/close", { confirm: "new@example.com" })).status).toBe(200);
+    });
+
+    it("refuses a configuration that would leave data behind unsaid", () => {
+      const part = { name: "orders", label: "Orders" };
+      expect(() => make({ account: { close: true, parts: [part] } })).toThrow(/erase/);
+      expect(() => make({ account: { export: true, parts: [part, part] } })).toThrow(/twice/);
+      expect(() => make({ account: { export: true, parts: [{ ...part, name: "sessions" }] } })).toThrow(/package/);
+      expect(() => make({ account: { close: true }, db: { query: db.query } })).toThrow(/pg.Pool/);
     });
   });
 

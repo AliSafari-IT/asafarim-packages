@@ -1,7 +1,7 @@
 # Sign-in and an account area in Next.js
 
 A small app with the pages of [`@asafarim/app-auth`](../../packages/app-auth): `/login`, `/register`, `/help/sign-in`,
-`/account`, `/account/profile` and `/account/security`. The account pages are guarded on the server ([lib/guard.ts](lib/guard.ts)).
+`/account`, `/account/profile`, `/account/security` and `/account/privacy`. The account pages are guarded on the server ([lib/guard.ts](lib/guard.ts)).
 
 It needs an empty PostgreSQL database. From the root of the repository:
 

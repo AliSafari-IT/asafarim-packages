@@ -5,7 +5,7 @@ import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 
 import { ApiError, post } from "./client.ts";
 import { R } from "./profile-strings.ts";
 import { T, type UiLocale } from "./strings.ts";
-import { type LoadState, Message, asError, here, useResource, withReturn } from "./ui.tsx";
+import { type LoadState, Message, asError, here, say, useResource, withReturn } from "./ui.tsx";
 
 type Label = string | Partial<Record<UiLocale, string>>;
 type Value = string | boolean | null;
@@ -163,9 +163,6 @@ export function Avatar({ name, url }: { name: string; url?: string | null }) {
     </span>
   );
 }
-
-const say = (label: Label, locale: UiLocale) =>
-  typeof label === "string" ? label : (label[locale] ?? label.en ?? Object.values(label)[0] ?? "");
 
 function languageName(code: string): string {
   try {

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.11.0
+
+Changing the address, exporting data and deleting the account. Each is off until the app switches it on.
+
+- `emailChange`: a recent sign-in starts the change, a code to the new address finishes it in the same session. The old
+  address gets a notice, all other sessions end, and open codes for both addresses stop working. The start answers the
+  same for an address that has an account already; only who reads its mail gets to know.
+- `account.export`: one JSON file with the account, passkeys (names and dates), sessions, activity, roles and profile, and
+  what each of the app's `parts` adds. A part that fails is named in the answer and on the page.
+- `account.close`: the person types their address. Every part is asked first whether the account may go, then erases or
+  anonymizes its data. The account itself goes last, so after a failure the person sees what is left and tries again.
+- `<ChangeEmail />`, `<ExportData />` and `<CloseAccount />` in `./react`, `PrivacyPage` in `./pages`.
+- `smtpMailer` accepts any `{ to, subject, text }`.
+- Migration 6: `app_auth_email_changes`.
+
 ## 0.10.0
 
 People see where they are signed in, and can end one session.
