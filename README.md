@@ -29,6 +29,8 @@ The tests create their own databases and drop them. Without `TEST_DATABASE_URL` 
 that is an error. `pnpm build && pnpm check:pack` checks the files that a user would get.
 
 `pnpm build && pnpm test:browser` runs the checks in Chromium (once: `pnpm exec playwright install chromium`).
+`pnpm build && pnpm check:install`, with `TEST_DATABASE_URL`, installs the packed packages in the example apps outside
+this repository, goes through them in Chromium, and upgrades a database from an older version.
 
 [examples/next-account](examples/next-account) is a Next.js app with sign-in pages and an account area.
 [examples/next-access](examples/next-access) adds approval, roles and quotas.

@@ -205,6 +205,28 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
 }
 ```
 
+### Three levels
+
+1. **Pages** (`./pages`), as above. `features` chooses the parts: `profile` and `privacy` are off until you switch them on;
+   `avatar`, `preferences`, `passkeys`, `sessions` and `activity` are on until you switch them off. This only hides them.
+2. **Components** (`./react`): `SignIn`, `Register`, `SignOut`, `Passkeys`, `ProfileForm`, `Avatar`, `Sessions`, `Activity`,
+   `ChangeEmail`, `ExportData`, `CloseAccount`, in your own pages.
+3. **Hooks** (`./react`), to draw everything yourself: `useAccount`, `useProfile`, `useSessions`, `usePasskeys`,
+   `useActivity`. Each has a `state` (`loading`, `ready`, `failed`, `signed_out`) and `reload`.
+
+```tsx
+import { AuthError, usePasskeys } from "@asafarim/app-auth/react";
+
+const { passkeys, state, add, remove } = usePasskeys();
+try {
+  await remove(id);
+} catch (error) {
+  if (error instanceof AuthError && error.key === "fresh_required") askToSignInAgain();
+}
+```
+
+Without React, call the endpoints below.
+
 ### Your own code e-mail
 
 `mailer` is any `{ send(message) }`. Besides the ready plain-text `subject` and `text`, the message carries `code`,
@@ -314,6 +336,19 @@ Every POST must be same-origin (`Origin` equal to `origin`, or `Sec-Fetch-Site: 
 Retention: once an hour (in the background of a request) and on `auth.purge()`, expired codes and challenges, ended
 sessions (a day after expiry or revocation), old limit windows and audit rows past `auditRetentionDays` (default 90)
 are deleted. Users and passkeys are kept.
+
+## Versions
+
+From 1.0.0 on, these change only with a new major version: what the entry points in `package.json` export, the props,
+the configuration, the endpoints with their answers and error codes, the `app-auth-…` classes and the `--app-auth-…`
+variables. New optional parts come with a minor version. An answer may get new fields, and the list of activities new
+kinds, so ignore what you don't know.
+
+Migrations only go forward, and `migrate()` can run at every start and from several processes at once. The tables are
+not part of the interface: read them through the package. Texts on the screen may improve in any version.
+
+To upgrade: install, run `migrate()`, deploy. Sessions and passkeys stay valid. The previous version keeps working on the
+migrated tables, so a rolling deployment or going back is possible within a major version.
 
 ## Attribution and licence
 

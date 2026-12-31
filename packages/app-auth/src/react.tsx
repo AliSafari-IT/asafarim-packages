@@ -11,23 +11,26 @@
  *   <Sessions />, <Activity />    where the person is signed in, and what happened lately
  *   <ChangeEmail />, <ExportData />, <CloseAccount />    what the server lets people do with their account
  *   <SignOut everywhere={false} />
+ *   useAccount(), useSessions(), usePasskeys(), useActivity()    the same data without a look
  *   await confirmPasskey()        step-up: re-check a passkey before a sensitive action
  */
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
 
 import { ApiError, addPasskey, passkeyCeremony, post, seconds } from "./client.ts";
+import { parsePasskeys } from "./hooks.ts";
 import { safeReturnPath } from "./paths.ts";
 import { type ErrorKey, type Strings, T, type UiLocale } from "./strings.ts";
 import { Message, Refusal, asError, go, useResource, withReturn } from "./ui.tsx";
 
-export { confirmPasskey } from "./client.ts";
+export { ApiError as AuthError, confirmPasskey } from "./client.ts";
+export { useAccount, useActivity, usePasskeys, useSessions } from "./hooks.ts";
+export type { Account, ActivityItem, PasskeyItem, Resource, SessionItem, UsePasskeys, UseSessions } from "./hooks.ts";
 export { Avatar, ProfileForm, initials, useProfile } from "./profile-form.tsx";
 export type { ProfileData, ProfileFormField, SaveState, UseProfile } from "./profile-form.tsx";
 export { safeReturnPath } from "./paths.ts";
 export { ChangeEmail, CloseAccount, ExportData } from "./privacy.tsx";
 export { Activity, Sessions } from "./security.tsx";
-export type { SessionItem } from "./security.tsx";
 export type { UiLocale } from "./strings.ts";
 
 export interface AuthUiProps {
@@ -463,19 +466,6 @@ function PasskeyOnlySignIn(props: AuthUiProps) {
 export function Register(props: AuthUiProps) {
   return <EmailCodeFlow intent="register" props={props} />;
 }
-
-interface PasskeyItem {
-  id: string;
-  name: string;
-  createdAt: string;
-  lastUsedAt: string | null;
-}
-
-const parsePasskeys = ({ passkeys: v }: Record<string, unknown>): PasskeyItem[] | null =>
-  Array.isArray(v) &&
-  v.every((p: Partial<PasskeyItem> | null) => typeof p?.id === "string" && typeof p.name === "string")
-    ? (v as PasskeyItem[])
-    : null;
 
 /** The signed-in user's passkeys for this app: list, add, rename, remove. */
 export function Passkeys(props: {

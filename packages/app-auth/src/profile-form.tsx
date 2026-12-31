@@ -179,6 +179,10 @@ export function ProfileForm(props: {
   account?: string;
   signInHref?: string;
   onSaved?: (profile: ProfileData["profile"]) => void;
+  /** The choice of a picture. Default true. */
+  avatar?: boolean;
+  /** Language, time zone and the app's own preferences. Default true. */
+  preferences?: boolean;
 }) {
   const locale = props.locale ?? "en";
   const r = R[locale];
@@ -380,7 +384,7 @@ export function ProfileForm(props: {
         help: r.displayNameHelp,
         max: 80,
       })}
-      {data.form.avatars.length > 0 && (
+      {props.avatar !== false && data.form.avatars.length > 0 && (
         <fieldset className="app-auth-avatars">
           <legend>{r.avatar}</legend>
           {[{ ref: "", url: "", label: r.initials }, ...data.form.avatars].map((a) => (
@@ -400,29 +404,33 @@ export function ProfileForm(props: {
       {data.form.fields.filter((f) => f.group === "profile").map(own)}
       {data.form.allowPublic && box("public", r.visibility, r.visibilityHelp)}
 
-      <h2 className="app-auth-title">{r.preferences}</h2>
-      {field(
-        "locale",
-        r.language,
-        select(
-          "locale",
-          data.form.locales.map((l) => ({ value: l, label: languageName(l) })),
-        ),
+      {props.preferences !== false && (
+        <>
+          <h2 className="app-auth-title">{r.preferences}</h2>
+          {field(
+            "locale",
+            r.language,
+            select(
+              "locale",
+              data.form.locales.map((l) => ({ value: l, label: languageName(l) })),
+            ),
+          )}
+          {field(
+            "timeZone",
+            r.timeZone,
+            select(
+              "timeZone",
+              Intl.supportedValuesOf("timeZone").map((z) => ({ value: z, label: z.replaceAll("_", " ") })),
+            ),
+          )}
+          {device && str("timeZone") !== device && (
+            <button className="app-auth-button app-auth-link" type="button" onClick={() => p.edit("timeZone", device)}>
+              {r.useDevice} ({device.replaceAll("_", " ")})
+            </button>
+          )}
+          {data.form.fields.filter((f) => f.group === "preferences").map(own)}
+        </>
       )}
-      {field(
-        "timeZone",
-        r.timeZone,
-        select(
-          "timeZone",
-          Intl.supportedValuesOf("timeZone").map((z) => ({ value: z, label: z.replaceAll("_", " ") })),
-        ),
-      )}
-      {device && str("timeZone") !== device && (
-        <button className="app-auth-button app-auth-link" type="button" onClick={() => p.edit("timeZone", device)}>
-          {r.useDevice} ({device.replaceAll("_", " ")})
-        </button>
-      )}
-      {data.form.fields.filter((f) => f.group === "preferences").map(own)}
 
       {trouble[saving.is] && <Message kind="error">{trouble[saving.is]}</Message>}
       {saving.is === "saved" && !p.changed && <Message kind="info">{r.saved}</Message>}

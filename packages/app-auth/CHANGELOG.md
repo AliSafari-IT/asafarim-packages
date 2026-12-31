@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0
+
+The interface is stable; see "Versions" in the README. An app on 0.7 or later changes nothing: every new part since then
+is off by default or an addition. Run `migrate()` as always.
+
+- `useAccount`, `useSessions`, `usePasskeys` and `useActivity` in `./react`: the data and the actions without a look.
+  Their actions throw `AuthError`, with a `key` and a `status`.
+- `features` of the pages also takes `avatar`, `preferences`, `passkeys`, `sessions` and `activity`, all on by default.
+- CI installs the packed package in Next.js apps outside the repository, goes through them in a browser, and upgrades a
+  database from 0.7.0 with a session in it.
+
 ## 0.11.0
 
 Changing the address, exporting data and deleting the account. Each is off until the app switches it on.
