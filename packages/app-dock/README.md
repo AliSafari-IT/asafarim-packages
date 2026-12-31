@@ -20,6 +20,8 @@ page. Each logo is a link, and its name shows in a tooltip beside it.
 - 🖼️ **Your logos and links**: you pass in the names, addresses and logos; the package fetches nothing and knows no app
 - 🖱️ **Scrolls by itself**: wheel, touch or chevrons, with a fade only where there is more
 - ⌨️ **Accessible**: real links, arrow keys, focus tooltips, a skip link and reduced motion
+- ⭐ **Favorites and order**: optional, and stored by you
+- ↔️ **Three layouts**: compact, normal, and expanded with names
 - 🎨 **Your theme**: CSS variables for your design tokens; without them it follows light and dark
 - ⚡ **Next.js ready**: it renders on the server, and the links work without JavaScript
 - 📦 **Small**: no dependencies besides React
@@ -62,16 +64,43 @@ const groups = [
 
 ## Props
 
-| Prop        | What it does                                                                        |
-| ----------- | ----------------------------------------------------------------------------------- |
-| `groups`    | The categories in order. A category without apps is left out                        |
-| `label`     | Name of the navigation landmark, `Apps` by default                                  |
-| `skipLabel` | Text of the link that jumps past the dock, `Skip the apps` by default               |
-| `currentId` | The app the visitor is in now. It gets an accent border and is announced as current |
-| `className` | Extra class on the dock                                                             |
+| Prop                | What it does                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------- |
+| `groups`            | The categories in order. A category without apps is left out                          |
+| `label`             | Name of the navigation landmark, `Apps` by default                                    |
+| `skipLabel`         | Text of the link that jumps past the dock, `Skip the apps` by default                 |
+| `currentId`         | The app the visitor is in now. It gets an accent border and is announced as current   |
+| `layout`            | `normal`, `compact` with smaller logos, or `expanded` with the names beside the logos |
+| `favorites`         | Ids of the favorites, for the stars                                                   |
+| `onFavoritesChange` | Shows a star beside each app when `expanded`, and receives the new list               |
+| `favoriteLabel`     | Name of a star button, `Favorite: {name}` by default                                  |
+| `className`         | Extra class on the dock                                                               |
 
-`NetworkIcon`, `GlobeIcon` and `AndroidIcon` come with the package. A category icon can also be any other element or the
+`NetworkIcon`, `GlobeIcon`, `AndroidIcon` and `StarIcon` come with the package. A category icon can also be any other element or the
 address of an image; an SVG with `stroke="currentColor"` follows the theme.
+
+## Favorites, order and permissions
+
+`arrangeDock` makes the list to show. It keeps nothing itself: you store the favorites and the order, for example with
+the preferences of an account.
+
+```tsx
+import { AppDock, StarIcon, arrangeDock } from "@asafarim/app-dock";
+
+const shown = arrangeDock(groups, {
+  show: (app) => !app.permission || permissions.includes(app.permission),
+  order: ["tasks", "notes"],
+  favorites,
+  favoritesGroup: { label: "Favorites", icon: <StarIcon /> },
+});
+<AppDock groups={shown} layout="expanded" favorites={favorites} onFavoritesChange={setFavorites} />;
+```
+
+`show` only hides a link. **The app behind it still has to check who opens it**, because anybody can type the address. On
+a server, import `arrangeDock` from `@asafarim/app-dock/arrange`: what it leaves out never reaches the browser.
+
+[examples/next-access](https://github.com/AliSafari-IT/asafarim-packages/tree/main/examples/next-access) shows a dock in
+an app with accounts and roles.
 
 ## Place it
 
@@ -99,15 +128,15 @@ An ancestor with `overflow: hidden` stops it from sticking, and cuts off the too
 
 Point the variables at your own design tokens. Without them the dock follows the `color-scheme` of the page.
 
-| Variable                                                       | Default                       |
-| -------------------------------------------------------------- | ----------------------------- |
-| `--app-dock-bg`, `--app-dock-bg-hover`                         | Background of a button        |
-| `--app-dock-group-bg`                                          | Background of a category      |
-| `--app-dock-line`, `--app-dock-ink`, `--app-dock-muted`        | Borders, text, category icons |
-| `--app-dock-accent`                                            | Hover, focus, current         |
-| `--app-dock-shadow`                                            | A soft shadow                 |
-| `--app-dock-size`, `--app-dock-icon-size`, `--app-dock-radius` | 2.75rem, 1.75rem, .8rem       |
-| `--app-dock-width`, `--app-dock-top`, `--app-dock-z`           | 5rem, 0px, 40                 |
+| Variable                                                       | Default                                     |
+| -------------------------------------------------------------- | ------------------------------------------- |
+| `--app-dock-bg`, `--app-dock-bg-hover`                         | Background of a button                      |
+| `--app-dock-group-bg`                                          | Background of a category                    |
+| `--app-dock-line`, `--app-dock-ink`, `--app-dock-muted`        | Borders, text, category icons               |
+| `--app-dock-accent`                                            | Hover, focus, current                       |
+| `--app-dock-shadow`                                            | A soft shadow                               |
+| `--app-dock-size`, `--app-dock-icon-size`, `--app-dock-radius` | 2.75rem, 1.75rem, .8rem                     |
+| `--app-dock-width`, `--app-dock-top`, `--app-dock-z`           | 5rem, 0px, 40; 4rem compact, 15rem expanded |
 
 ## Scrolling
 

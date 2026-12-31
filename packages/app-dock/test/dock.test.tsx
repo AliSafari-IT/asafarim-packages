@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useState } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AndroidIcon, AppDock, type DockGroup, GlobeIcon, NetworkIcon } from "../src/index.tsx";
+import { AndroidIcon, AppDock, type DockGroup, GlobeIcon, NetworkIcon, StarIcon, arrangeDock } from "../src/index.tsx";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -159,5 +159,83 @@ describe("AppDock", () => {
   it("has a skip link to its own end", () => {
     const target = host.querySelector(".app-dock__skip")!.getAttribute("href")!.slice(1);
     expect(host.querySelector(".app-dock")!.lastElementChild!.id).toBe(target);
+  });
+});
+
+describe("layouts", () => {
+  it("writes the names out when expanded, without tooltips", async () => {
+    await render(<AppDock groups={groups} layout="expanded" />);
+    expect(link("Alpha").textContent).toBe("Alpha");
+    expect(category("First")).toBeNull();
+    const list = host.querySelector("ul")!;
+    expect(document.getElementById(list.getAttribute("aria-labelledby")!)!.textContent).toBe("First");
+    await pointer(link("Alpha"), "pointerover");
+    expect(tip()).toBeUndefined();
+    expect(host.querySelector(".app-dock__star")).toBeNull();
+    await act(async () => link("Alpha").focus());
+    await key("End");
+    expect(document.activeElement).toBe(link("Gamma"));
+  });
+
+  it("keeps the tooltips when compact", async () => {
+    await render(<AppDock groups={groups} layout="compact" />);
+    expect(host.querySelector(".app-dock")!.getAttribute("data-layout")).toBe("compact");
+    await pointer(link("Alpha"), "pointerover");
+    expect(tip()).toBe("Alpha");
+  });
+});
+
+describe("favorites", () => {
+  function Dock() {
+    const [favorites, setFavorites] = useState<string[]>([]);
+    const shown = arrangeDock(groups, { favorites, favoritesGroup: { label: "Yours", icon: <StarIcon /> } });
+    return <AppDock groups={shown} layout="expanded" favorites={favorites} onFavoritesChange={setFavorites} />;
+  }
+  const star = (name: string) => host.querySelector<HTMLElement>(`button[aria-label="Favorite: ${name}"]`)!;
+  const lists = () => [...host.querySelectorAll("ul")].map((l) => l.textContent);
+
+  it("moves an app to the front and back, and keeps the focus on its star", async () => {
+    await render(<Dock />);
+    expect(lists()).toEqual(["AlphaBeta", "Gamma"]);
+    for (const name of ["Gamma", "Alpha"]) {
+      await act(async () => {
+        star(name).focus();
+        star(name).click();
+      });
+      expect(document.activeElement).toBe(star(name));
+      expect(star(name).getAttribute("aria-pressed")).toBe("true");
+    }
+    expect(lists()).toEqual(["GammaAlpha", "Beta"]);
+    await act(async () => star("Gamma").click());
+    expect(lists()).toEqual(["Alpha", "Beta", "Gamma"]);
+  });
+});
+
+describe("arrangeDock", () => {
+  const ids = (list: DockGroup[]) => list.map((g) => [g.id, ...g.apps.map((a) => a.id)].join(" "));
+  const favoritesGroup = { label: "Yours", icon: null };
+
+  it("hides, orders and favors, and leaves the input alone", () => {
+    const before = JSON.stringify(ids(groups));
+    expect(ids(arrangeDock(groups, {}))).toEqual(ids(groups));
+    expect(ids(arrangeDock(groups, { order: ["b"] }))).toEqual(["one b a", "none", "two c"]);
+    expect(ids(arrangeDock(groups, { favorites: ["c"] }))).toEqual(ids(groups));
+    expect(ids(arrangeDock(groups, { favorites: ["c", "gone", "a", "c"], favoritesGroup }))).toEqual([
+      "favorites c a",
+      "one b",
+      "none",
+      "two",
+    ]);
+    expect(JSON.stringify(ids(groups))).toBe(before);
+  });
+
+  it("does not bring a hidden app back as a favorite", () => {
+    const shown = arrangeDock(groups, { show: (app) => app.id !== "a", favorites: ["a"], favoritesGroup });
+    expect(ids(shown)).toEqual(["favorites", "one b", "none", "two c"]);
+  });
+
+  it("passes the app's own fields to show", () => {
+    const own = [{ ...groups[2]!, apps: [{ ...groups[2]!.apps[0]!, action: "x" }] }];
+    expect(ids(arrangeDock(own, { show: (app) => app.action !== "x" }))).toEqual(["two"]);
   });
 });

@@ -1,4 +1,4 @@
-import { AppDock } from "@asafarim/app-dock";
+import { AppDock, StarIcon, arrangeDock } from "@asafarim/app-dock";
 import { type CSSProperties, useEffect, useState } from "react";
 import { GROUPS } from "./apps.tsx";
 import { CodeBlock } from "./CodeBlock.tsx";
@@ -9,12 +9,14 @@ const NPM = "https://www.npmjs.com/package/@asafarim/app-dock";
 const THEME_KEY = "app-dock-demo-theme";
 
 type Theme = "dark" | "light";
+type Layout = "compact" | "normal" | "expanded";
 
 const FEATURES = [
   ["Categories", "Each category is a small panel with an icon. Its name shows in a tooltip."],
   ["Your logos and links", "You pass in the names, addresses and logos. The package fetches nothing."],
   ["Scrolls by itself", "Wheel, touch or chevrons. A chevron and a fade show only where there is more."],
   ["Keyboard and screen readers", "Tab, arrow keys, Home and End. Escape closes a tooltip, and a link skips the dock."],
+  ["Favorites and layouts", "Compact, normal, or expanded with names and stars. You store what people choose."],
   ["Your theme", "CSS variables take your design tokens. Without them it follows light and dark."],
   ["Works with Next.js", "It renders on the server, and the links work without JavaScript."],
 ] as const;
@@ -43,7 +45,7 @@ export function Layout({ children }) {
   );
 }`;
 
-const DEFAULTS = { accent: "", size: 2.75, radius: 0.8, current: "notes" };
+const DEFAULTS = { accent: "", size: 0, radius: 0.8, current: "notes", layout: "normal" as Layout };
 
 function savedTheme(): Theme {
   try {
@@ -59,6 +61,9 @@ export function App() {
   const [size, setSize] = useState(DEFAULTS.size);
   const [radius, setRadius] = useState(DEFAULTS.radius);
   const [current, setCurrent] = useState(DEFAULTS.current);
+  const [layout, setLayout] = useState(DEFAULTS.layout);
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const shown = arrangeDock(GROUPS, { favorites, favoritesGroup: { label: "Favorites", icon: <StarIcon /> } });
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -71,18 +76,22 @@ export function App() {
 
   const variables: Record<string, string> = {
     ...(accent && { "--app-dock-accent": accent }),
-    "--app-dock-size": `${size}rem`,
-    "--app-dock-icon-size": `${Number((size * 0.64).toFixed(2))}rem`,
+    ...(size && {
+      "--app-dock-size": `${size}rem`,
+      "--app-dock-icon-size": `${Number((size * 0.64).toFixed(2))}rem`,
+    }),
     "--app-dock-radius": `${radius}rem`,
   };
   const css = [".app-dock {", ...Object.entries(variables).map(([name, value]) => `  ${name}: ${value};`), "}"];
-  const jsx = `<AppDock groups={groups}${current && ` currentId="${current}"`} />`;
+  const jsx = `<AppDock groups={groups}${current && ` currentId="${current}"`}${layout === "normal" ? "" : ` layout="${layout}"`} />`;
 
   const reset = () => {
     setAccent(DEFAULTS.accent);
     setSize(DEFAULTS.size);
     setRadius(DEFAULTS.radius);
     setCurrent(DEFAULTS.current);
+    setLayout(DEFAULTS.layout);
+    setFavorites([]);
   };
 
   return (
@@ -107,7 +116,14 @@ export function App() {
       </header>
 
       <div className="layout" style={variables as CSSProperties}>
-        <AppDock groups={GROUPS} label="Example apps" currentId={current} />
+        <AppDock
+          groups={shown}
+          label="Example apps"
+          currentId={current}
+          layout={layout}
+          favorites={favorites}
+          onFavoritesChange={setFavorites}
+        />
 
         <main id="top">
           <section className="hero">
@@ -151,13 +167,21 @@ export function App() {
                   </select>
                 </label>
                 <label>
-                  Button size: {size}rem
+                  Layout
+                  <select value={layout} onChange={(event) => setLayout(event.target.value as Layout)}>
+                    <option value="compact">Compact</option>
+                    <option value="normal">Normal</option>
+                    <option value="expanded">Expanded, with stars for favorites</option>
+                  </select>
+                </label>
+                <label>
+                  Button size: {size ? `${size}rem` : "from the layout"}
                   <input
                     type="range"
                     min="2.25"
                     max="3.5"
                     step="0.25"
-                    value={size}
+                    value={size || 2.75}
                     onChange={(event) => setSize(event.target.valueAsNumber)}
                   />
                 </label>

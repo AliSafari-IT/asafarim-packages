@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- `layout`: `compact` with smaller logos, or `expanded` with the names beside them. The dock looks the same without it.
+- `arrangeDock` leaves out apps, orders them and puts favorites in front. Also in `@asafarim/app-dock/arrange`, for a
+  server.
+- `favorites` and `onFavoritesChange`: a star beside each app in the expanded layout.
+- `StarIcon`.
+- A long name in a tooltip wraps instead of leaving a narrow window.
+
 ## 0.2.1
 
 - A new README with animated illustrations, and keywords for the search on npm. The code is the same as in 0.2.0.
