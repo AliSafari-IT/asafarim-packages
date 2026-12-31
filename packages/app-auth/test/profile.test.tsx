@@ -94,6 +94,17 @@ it.each(Object.keys(R) as UiLocale[])("shows the form in %s, with a label for ev
   expect(button(R[locale].save)!.disabled).toBe(true);
 });
 
+it("leaves out the picture and the preferences that an app switches off", async () => {
+  const form = (o: object) => act(async () => root.render(<ProfileForm {...o} />));
+  await form({ avatar: false });
+  expect(host.querySelector(".app-auth-avatars")).toBeNull();
+  expect(field("timeZone")).not.toBeNull();
+  await form({ preferences: false });
+  expect(host.querySelector(".app-auth-avatars")).not.toBeNull();
+  expect([field("timeZone"), field("locale")]).toEqual([null, null]);
+  expect(host.textContent).not.toContain(R.en.preferences);
+});
+
 it("sends only what changed, and says that it is saved", async () => {
   save = ({ changes }) => Response.json(data({ displayName: changes.displayName as string }, 2));
   await show();

@@ -15,7 +15,8 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:browser": "playwright test",
-    "check:pack": "node scripts/check-pack.mjs"
+    "check:pack": "node scripts/check-pack.mjs",
+    "check:install": "node scripts/check-install.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

@@ -3,24 +3,10 @@
 import { type ReactNode, useState } from "react";
 
 import { ApiError, post } from "./client.ts";
-import { S, type SecurityStrings } from "./security-strings.ts";
+import { parseActivity, parseSessions } from "./hooks.ts";
+import { S } from "./security-strings.ts";
 import { T, type UiLocale } from "./strings.ts";
 import { type LoadState, Message, asError, here, moment, useResource, withReturn } from "./ui.tsx";
-
-export interface SessionItem {
-  /** What the server calls it. Not the session's token or anything made from it. */
-  id: string;
-  current: boolean;
-  method: "code" | "passkey";
-  signedInAt: string;
-  lastSeenAt: string;
-  expiresAt: string;
-}
-
-const parseSessions = ({ sessions: v }: Record<string, unknown>): SessionItem[] | null =>
-  Array.isArray(v) && v.every((s: Partial<SessionItem> | null) => typeof s?.id === "string" && !!s.lastSeenAt)
-    ? (v as SessionItem[])
-    : null;
 
 /** Loading, failed and signed out, the same for each list. Null when there is something to show. */
 function pending(o: {
@@ -141,16 +127,6 @@ export function Sessions(props: Props & { onChange?: () => void }) {
     </section>
   );
 }
-
-type ActivityItem = { type: keyof SecurityStrings["acts"]; at: string };
-
-const parseActivity = ({ activity: v }: Record<string, unknown>): ActivityItem[] | null =>
-  Array.isArray(v)
-    ? // A newer server may know more kinds than this page has words for.
-      v.filter(
-        (a: Partial<ActivityItem> | null): a is ActivityItem => !!a?.at && Object.hasOwn(S.en.acts, a.type ?? ""),
-      )
-    : null;
 
 /** What happened lately with the person's sign-in: up to 20 entries, for as long as the app keeps its audit. */
 export function Activity(props: Props) {

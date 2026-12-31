@@ -16,8 +16,9 @@
  */
 import type { ReactNode } from "react";
 
+import { type Account, parseAccount } from "./hooks.ts";
 import { P } from "./page-strings.ts";
-import { ChangeEmail, CloseAccount, ExportData, type Part } from "./privacy.tsx";
+import { ChangeEmail, CloseAccount, ExportData } from "./privacy.tsx";
 import { V } from "./privacy-strings.ts";
 import { Avatar, ProfileForm, useProfile } from "./profile-form.tsx";
 import { R } from "./profile-strings.ts";
@@ -57,6 +58,14 @@ export interface PageProps {
     profile?: boolean;
     /** Needs `account.export` or `account.close` in `createAppAuth`. Default false. */
     privacy?: boolean;
+    /** The choice of a picture in the profile. Default true. */
+    avatar?: boolean;
+    /** Language, time zone and the app's own preferences in the profile. Default true. */
+    preferences?: boolean;
+    /** On the security page. Default true. This hides them; the routes stay. */
+    passkeys?: boolean;
+    sessions?: boolean;
+    activity?: boolean;
   };
   /** Default: the colour scheme of the page. */
   theme?: "light" | "dark";
@@ -170,21 +179,6 @@ export function SignInHelpPage(props: PageProps & { passkeyOnly?: boolean; suppo
   );
 }
 
-interface Account {
-  email: string;
-  createdAt: string;
-  passkeys: number;
-  passkeyOnly: boolean;
-  can?: { changeEmail?: boolean; export?: boolean; close?: boolean };
-  parts?: Part[];
-  session: { method: "code" | "passkey"; signedInAt: string; expiresAt: string };
-}
-
-const parseAccount = (a: Record<string, unknown>): Account | null =>
-  typeof a.email === "string" && typeof a.createdAt === "string" && typeof a.session === "object" && a.session
-    ? (a as unknown as Account)
-    : null;
-
 /** The frame of the account pages, with the account loaded, or why it is not. */
 function AccountFrame(
   props: PageProps & {
@@ -263,6 +257,8 @@ export function ProfilePage(props: PageProps & Pick<Parameters<typeof ProfileFor
           account={a.email}
           signInHref={props.signInHref}
           onSaved={props.onSaved}
+          avatar={props.features?.avatar}
+          preferences={props.features?.preferences}
         />
       )}
     </AccountFrame>
@@ -303,18 +299,23 @@ export function AccountPage(props: PageProps) {
 export function SecurityPage(props: PageProps) {
   const locale = props.locale ?? "en";
   const p = P[locale];
+  const { passkeys = true, sessions = true, activity = true } = props.features ?? {};
   return (
     <AccountFrame {...props} page="security">
       {(a, reload) => (
         <>
-          <Passkeys
-            basePath={props.basePath}
-            locale={locale}
-            signInHref={props.signInHref}
-            passkeyOnly={a.passkeyOnly}
-            onChange={reload}
-          />
-          {a.passkeys < 2 && <p className="app-auth-hint">{a.passkeys === 0 ? p.noPasskeyTip : p.onePasskeyTip}</p>}
+          {passkeys && (
+            <Passkeys
+              basePath={props.basePath}
+              locale={locale}
+              signInHref={props.signInHref}
+              passkeyOnly={a.passkeyOnly}
+              onChange={reload}
+            />
+          )}
+          {passkeys && a.passkeys < 2 && (
+            <p className="app-auth-hint">{a.passkeys === 0 ? p.noPasskeyTip : p.onePasskeyTip}</p>
+          )}
           {a.can?.changeEmail && (
             <ChangeEmail
               basePath={props.basePath}
@@ -325,13 +326,13 @@ export function SecurityPage(props: PageProps) {
               onChanged={reload}
             />
           )}
-          <Sessions basePath={props.basePath} locale={locale} signInHref={props.signInHref} />
+          {sessions && <Sessions basePath={props.basePath} locale={locale} signInHref={props.signInHref} />}
           <section className="app-auth-session">
             <SignOut basePath={props.basePath} locale={locale} afterSignOut={props.homeHref} />
             <p className="app-auth-hint">{p.everywhereHelp}</p>
             <SignOut basePath={props.basePath} locale={locale} afterSignOut={props.homeHref} everywhere />
           </section>
-          <Activity basePath={props.basePath} locale={locale} signInHref={props.signInHref} />
+          {activity && <Activity basePath={props.basePath} locale={locale} signInHref={props.signInHref} />}
         </>
       )}
     </AccountFrame>
